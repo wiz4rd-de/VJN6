@@ -91,7 +91,7 @@ class ArpRec {
 double periodSamples(double fs, int rate) { return fs / (1.5 * std::pow(33.3, rate / 127.0)); }
 
 std::unique_ptr<Rig> arpRig(int mode, int range, int rate) {
-  std::unique_ptr<Rig> r(new Rig(48000.0, Mode::J60));
+  std::unique_ptr<Rig> r(new Rig(48000.0));
   r->testPatch();
   r->apply(Command::setPerf(P_ARP_MODE, mode, Source::Panel));
   r->apply(Command::setPerf(P_ARP_RANGE, range, Source::Panel));

@@ -19,7 +19,6 @@ struct CoreState {
   bool manual = false;
   int currentSlot = 1;
   int pendingBank = 1;
-  int pendingGroup = 0;
   PerfSettings perf;
   SettingsValues settings;
 };

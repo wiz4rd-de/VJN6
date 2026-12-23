@@ -1,6 +1,6 @@
 // The standalone app (JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP): JUCE's StandalonePluginHolder for the
-// audio device, MIDI inputs and the JUCE standalone properties file; VJN6's own window, device
-// dialog and single MIDI output choice (§4.4, §5.6). The state files (R-D2, F-1, F-13) are handled
+// audio device, MIDI inputs and the JUCE standalone properties file; VJN6's own window and
+// device dialog (§4.4, §5.6). The state files (R-D2, F-1, F-13) are handled
 // by the processor itself (StateStore) when it runs as the standalone.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
@@ -73,17 +73,13 @@ class StandaloneApp final : public juce::JUCEApplication,
     }
 
     auto& dm = holder_->deviceManager;
-    dm.setDefaultMidiOutputDevice({});  // VJN6's MIDI output is the single choice below, not JUCE's
+    dm.setDefaultMidiOutputDevice({});  // VJN6 sends no MIDI
     dm.addMidiInputDeviceCallback({}, this);
     dm.addChangeListener(this);
     lastInputs_ = juce::MidiInput::getAvailableDevices();
     if (firstRun)  // §4.4 default: all MIDI inputs
       for (const auto& d : lastInputs_) dm.setMidiInputDeviceEnabled(d.identifier, true);
 
-    chosenId_ = settings->getValue("midiOutputId");
-    chosenName_ = settings->getValue("midiOutputName");
-    lastOutputs_ = juce::MidiOutput::getAvailableDevices();
-    openChosenOutput();
     processor_->setStandaloneServices(this);
 
     const int w = settings->getIntValue("windowWidth"), h = settings->getIntValue("windowHeight");
@@ -107,7 +103,6 @@ class StandaloneApp final : public juce::JUCEApplication,
       holder_->deviceManager.removeMidiInputDeviceCallback({}, this);
       holder_->deviceManager.removeChangeListener(this);
     }
-    midiOut_ = nullptr;
     processor_ = nullptr;
     holder_ = nullptr;  // stops audio, then the processor saves state.bin on destruction (F-13)
     properties_.saveIfNeeded();
@@ -139,59 +134,8 @@ class StandaloneApp final : public juce::JUCEApplication,
     o.launchAsync();
   }
 
-  void chooseMidiOutput(const juce::String& idOrName) override {
-    juce::String id, name;
-    if (idOrName.isNotEmpty()) {
-      for (const auto& d : juce::MidiOutput::getAvailableDevices()) {
-        if (d.identifier == idOrName || d.name == idOrName) {
-          id = d.identifier;
-          name = d.name;
-          break;
-        }
-      }
-    }
-    chosenId_ = id;
-    chosenName_ = name;
-    auto* settings = properties_.getUserSettings();
-    settings->setValue("midiOutputId", chosenId_);
-    settings->setValue("midiOutputName", chosenName_);
-    properties_.saveIfNeeded();
-    openChosenOutput();
-    if (processor_ != nullptr) processor_->standaloneEnvironmentChanged();
-  }
-
-  void sendMidiOut(const uint8_t* bytes, int len) override {
-    if (midiOut_ != nullptr && len > 0) midiOut_->sendMessageNow(juce::MidiMessage(bytes, len));
-  }
-
-  juce::Array<juce::var> midiOutputs() override {
-    juce::Array<juce::var> list;
-    for (const auto& d : lastOutputs_) {
-      auto* o = new juce::DynamicObject();
-      o->setProperty("id", d.identifier);
-      o->setProperty("name", d.name);
-      list.add(juce::var(o));
-    }
-    return list;
-  }
-  juce::String selectedMidiOutput() override { return midiOut_ != nullptr ? chosenId_ : juce::String(); }
-  bool midiOutputOpen() override { return midiOut_ != nullptr; }
-
  private:
-  void openChosenOutput() {
-    midiOut_ = nullptr;
-    if (chosenId_.isEmpty()) return;
-    for (const auto& d : lastOutputs_) {
-      if (d.identifier == chosenId_ || d.name == chosenName_) {
-        midiOut_ = juce::MidiOutput::openDevice(d.identifier);
-        if (midiOut_ != nullptr) chosenId_ = d.identifier;
-        return;
-      }
-    }
-  }
-
-  // Device lists: newly plugged inputs are enabled; an unplugged input releases its notes (R-M1);
-  // unplugged outputs disappear from the list without an error (§5.6).
+  // Device lists: newly plugged inputs are enabled; an unplugged input releases its notes (R-M1).
   void timerCallback() override {
     if (holder_ == nullptr || processor_ == nullptr) return;
     const auto inputs = juce::MidiInput::getAvailableDevices();
@@ -209,15 +153,6 @@ class StandaloneApp final : public juce::JUCEApplication,
         c.port = 0;
         processor_->postCommand(c);
       }
-    }
-    const auto outputs = juce::MidiOutput::getAvailableDevices();
-    if (outputs != lastOutputs_) {
-      lastOutputs_ = outputs;
-      bool present = false;
-      for (const auto& d : outputs) present = present || d.identifier == chosenId_ || d.name == chosenName_;
-      if (!present) midiOut_ = nullptr;
-      else if (midiOut_ == nullptr) openChosenOutput();
-      processor_->standaloneEnvironmentChanged();
     }
   }
 
@@ -237,9 +172,7 @@ class StandaloneApp final : public juce::JUCEApplication,
   std::unique_ptr<juce::StandalonePluginHolder> holder_;
   VJN6AudioProcessor* processor_ = nullptr;
   std::unique_ptr<MainWindow> window_;
-  std::unique_ptr<juce::MidiOutput> midiOut_;
-  juce::String chosenId_, chosenName_;
-  juce::Array<juce::MidiDeviceInfo> lastInputs_, lastOutputs_;
+  juce::Array<juce::MidiDeviceInfo> lastInputs_;
 };
 
 }  // namespace vjn6plugin

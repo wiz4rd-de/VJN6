@@ -223,7 +223,6 @@ EMSCRIPTEN_KEEPALIVE int vjn6_init(double sampleRate) {
   }
   g.inst = std::make_unique<vjn6::Instrument>(g.fs, kMaxBlock);
   g.bridge = std::make_unique<vjn6::Bridge>(*g.inst);
-  g.bridge->forwardMidiOut = true;
   g.lastDriveMs = emscripten_get_now();
   emscripten_set_interval(&driveFallback, kFallbackPeriodMs, nullptr);
   // Load the worklet scope now (allowed while the context is suspended); the node is created on the

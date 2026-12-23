@@ -17,10 +17,9 @@ struct Stereo {
 
 class Rig {
  public:
-  explicit Rig(double fs = 48000.0, Mode mode = Mode::J60, int oversample = 2, int maxBlock = 512)
+  explicit Rig(double fs = 48000.0, int oversample = 2, int maxBlock = 512)
       : inst(std::make_unique<Instrument>(fs, maxBlock)), fs_(fs) {
     // settings first, then prepare so the engine starts clean in the requested configuration
-    core().state().settings.v[S_MODE] = mode == Mode::J106 ? 1 : 0;
     core().state().settings.v[S_OVERSAMPLE] = oversample == 4 ? 4 : 2;
     inst->prepare(fs, maxBlock);
   }
@@ -29,7 +28,6 @@ class Rig {
   Engine& eng() { return inst->core().engine(); }
   CoreState& st() { return inst->core().state(); }
   double fs() const { return fs_; }
-  bool is106() { return st().settings.v[S_MODE] == 1; }
 
   // Applies a command now (tests call this at control boundaries).
   void apply(const Command& c) { core().applyNow(c); }
@@ -42,7 +40,7 @@ class Rig {
   void testPatch() {
     Patch p = initPatch();
     p.v[W_SAW] = 1;
-    p.v[W_HPF] = is106() ? 1 : 0;
+    p.v[W_HPF] = 0;
     p.v[B_VCF_RES] = 0;
     p.v[B_ENV_A] = 0;
     p.v[B_ENV_D] = 0;
@@ -54,7 +52,7 @@ class Rig {
     st().settings.v[S_VARIATION] = 0;
     st().settings.v[S_VELOCITY] = 0;
   }
-  // "Self-osc patch": test patch with saw off, RES 127, KYBD 127, ENV 0, LFO 0, FREQ 38 / 49.
+  // "Self-osc patch": test patch with saw off, RES 127, KYBD 127, ENV 0, LFO 0, FREQ 38.
   void selfOscPatch() {
     testPatch();
     Patch& p = st().edit;
@@ -63,7 +61,7 @@ class Rig {
     p.v[B_VCF_KYBD] = 127;
     p.v[B_VCF_ENV] = 0;
     p.v[B_VCF_LFO] = 0;
-    p.v[B_VCF_FREQ] = is106() ? 49 : 38;
+    p.v[B_VCF_FREQ] = 38;
   }
 
   // MIDI helpers, applied at the first control boundary at or after the next render position.
@@ -110,12 +108,6 @@ class Rig {
     std::vector<Event> v;
     Event e;
     while (inst->pollEvent(e)) v.push_back(e);
-    return v;
-  }
-  std::vector<std::vector<uint8_t>> midiOut() {
-    std::vector<std::vector<uint8_t>> v;
-    for (const Event& e : events())
-      if (e.type == EventType::MidiOut) v.emplace_back(e.data, e.data + e.len);
     return v;
   }
 

@@ -11,7 +11,6 @@ import {
   openSettings,
   peakRmsOver,
   setChorusNoiseOff,
-  setMode,
   SOUND_DB,
   state,
   test,
@@ -32,7 +31,6 @@ async function shortcut(page: Page, code: string): Promise<void> {
   expect(Math.max(peak, after), `Alt+${code} plays no note`).toBeLessThan(SOUND_DB);
   const s = await state(page);
   expect(s.lever, `Alt+${code} does not move the lever`).toBe(0);
-  expect(s.push).toBe(false);
   expect(s.lfoTrig).toBe(false);
   const kb = await page.evaluate(() => window.__vjn6Test!.keyboard());
   expect(kb.play, `Alt+${code} does not toggle keyboard play`).toBe(true);
@@ -107,33 +105,18 @@ const BOXES: [string, number, number, number, number][] = [
 const range = (pre: string, n: number) => Array.from({ length: n }, (_, i) => `${pre}${i + 1}`);
 
 /** Every control in visual order: §5.2 sections, each in the order the table lists its controls. */
-const ORDER: Record<'60' | '106', string[]> = {
-  '60': [
-    'volume', 'oct-transpose', 'lfo-trig', 'bend-dco', 'bend-vcf', 'lever',
-    'lfo-rate', 'lfo-delay', 'lfo-mode',
-    'dco-lfo', 'dco-pwm', 'pwm-mode', 'pulse', 'saw', 'sub', 'sub-level', 'noise', // no RANGE in 60 mode (C-2)
-    'hpf',
-    'vcf-freq', 'vcf-res', 'vcf-pol', 'vcf-env', 'vcf-lfo', 'vcf-kybd', // the 60 VCF order (C-5)
-    'vca-mode', 'vca-level',
-    'env-a', 'env-d', 'env-s', 'env-r',
-    'chorus-off', 'chorus-i', 'chorus-ii',
-    ...range('bank-', 5), ...range('patch-', 8), 'manual', 'write', 'hold', 'arp-on', 'arp-mode', 'arp-range', 'arp-rate',
-    'tune',
-  ],
-  '106': [
-    'volume', 'bend-dco', 'bend-vcf', 'lfo-trig-sens', 'porta-time', 'lever',
-    'lfo-rate', 'lfo-delay',
-    'dco-lfo', 'dco-pwm', 'pwm-mode', 'range-16', 'range-8', 'range-4', 'pulse', 'saw', 'sub-level', 'noise',
-    'hpf',
-    'vcf-freq', 'vcf-res', 'vcf-env', 'vcf-lfo', 'vcf-kybd', 'vcf-pol',
-    'vca-mode', 'vca-level',
-    'env-a', 'env-d', 'env-s', 'env-r',
-    'chorus-off', 'chorus-i', 'chorus-ii',
-    'group-a', 'group-b', ...range('bank-', 8), ...range('patch-', 8), 'manual', 'write', 'poly-1', 'poly-2',
-    'portamento', 'key-transpose',
-    'tune',
-  ],
-};
+const ORDER: string[] = [
+  'volume', 'oct-transpose', 'lfo-trig', 'bend-dco', 'bend-vcf', 'portamento', 'porta-time', 'lever',
+  'lfo-rate', 'lfo-delay', 'lfo-mode',
+  'dco-lfo', 'dco-pwm', 'pwm-mode', 'pulse', 'saw', 'sub', 'sub-level', 'noise',
+  'hpf',
+  'vcf-freq', 'vcf-res', 'vcf-pol', 'vcf-env', 'vcf-lfo', 'vcf-kybd', // the VCF order (C-5)
+  'vca-mode', 'vca-level',
+  'env-a', 'env-d', 'env-s', 'env-r',
+  'chorus-off', 'chorus-i', 'chorus-ii',
+  ...range('bank-', 5), ...range('patch-', 8), 'manual', 'write', 'hold', 'arp-on', 'arp-mode', 'arp-range', 'arp-rate',
+  'tune',
+];
 
 interface Focused {
   id: string;
@@ -198,72 +181,69 @@ async function axeNames(page: Page, what: string): Promise<void> {
   expect(missing, `axe-core: no missing names (${what})`).toEqual([]);
 }
 
-for (const mode of ['60', '106'] as const) {
-  test(`AC-U3.1 ${mode} skin: Tab reaches every control once in R-U3 order with a 2 px ring; axe finds no missing names`, async ({
-    page,
-    browserName,
-  }) => {
-    await openAndStart(page);
-    if (mode === '106') await setMode(page, '106');
-    const expected = ORDER[mode];
-    expect((await focusableControls(page)).sort()).toEqual([...expected].sort());
+test('AC-U3.1 Tab reaches every control once in R-U3 order with a 2 px ring; axe finds no missing names', async ({
+  page,
+  browserName,
+}) => {
+  await openAndStart(page);
+  const expected = ORDER;
+  expect((await focusableControls(page)).sort()).toEqual([...expected].sort());
 
-    // Safari moves Tab only between text fields unless "Press Tab to highlight each item" is on;
-    // Option+Tab is its key for "every control" (the same walk).
-    const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
-    // Start the walk at the panel: a click on the left end cheek (no control there) sets the focus
-    // navigation starting point. WebKit otherwise starts after the removed start card, at the end of
-    // the document, where Tab first leaves the page.
-    await page.getByTestId('panel').click({ position: { x: 5, y: 5 } });
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    // the first Tab may stop on the document first (Chromium continues from the removed start card)
-    let first: Focused | null = null;
-    for (let k = 0; k < 3 && !first; k++) {
-      await page.keyboard.press(tab);
-      first = await focusedInfo(page);
-    }
-    expect(first?.id, 'Tab reaches the first control').toBe(expected[0]);
-    const seen: Focused[] = [first!];
-    for (let k = 1; k < expected.length; k++) {
-      await page.keyboard.press(tab);
-      const f = await focusedInfo(page);
-      expect(f, `Tab ${k + 1} lands on a panel control`).not.toBeNull();
-      seen.push(f!);
-    }
-    expect(seen.map((f) => f.id)).toEqual(expected);
-    expect(new Set(seen.map((f) => f.id)).size, 'each control receives focus exactly once').toBe(expected.length);
-
-    // visual order: section indices never go back (sections left to right, memory row, right edge)
-    const sectionIndex = seen.map((f) => BOXES.findIndex(([id]) => id === f.section));
-    expect(sectionIndex.every((i) => i >= 0), 'every control lies in its §5.2 box').toBe(true);
-    for (let k = 1; k < sectionIndex.length; k++) {
-      expect(sectionIndex[k], `${seen[k].id} after ${seen[k - 1].id}`).toBeGreaterThanOrEqual(sectionIndex[k - 1]);
-    }
-    // the visible focus ring: 2 px --legend (#ECE8DC)
-    for (const f of seen) {
-      expect(f.ring, `focus ring of ${f.id}`).toEqual({ style: 'solid', width: '2px', color: 'rgb(236, 232, 220)', visible: true });
-    }
-    // after the right edge: the top strip's BANKS and SETTINGS buttons (DECISIONS.md), then Tab leaves the panel
-    for (const nav of ['nav-bank', 'nav-settings']) {
-      await page.keyboard.press(tab);
-      await expect(page.getByTestId(nav), `Tab after the right edge reaches ${nav}`).toBeFocused();
-      await expect(page.getByTestId(nav)).toHaveCSS('outline-width', '2px');
-    }
+  // Safari moves Tab only between text fields unless "Press Tab to highlight each item" is on;
+  // Option+Tab is its key for "every control" (the same walk).
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  // Start the walk at the panel: a click on the left end cheek (no control there) sets the focus
+  // navigation starting point. WebKit otherwise starts after the removed start card, at the end of
+  // the document, where Tab first leaves the page.
+  await page.getByTestId('panel').click({ position: { x: 5, y: 5 } });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // the first Tab may stop on the document first (Chromium continues from the removed start card)
+  let first: Focused | null = null;
+  for (let k = 0; k < 3 && !first; k++) {
     await page.keyboard.press(tab);
-    const next = await focusedInfo(page);
-    expect(next?.id ?? null, 'no panel control after the top strip').toBeNull();
-    await expect(page.getByTestId('nav-settings')).not.toBeFocused();
+    first = await focusedInfo(page);
+  }
+  expect(first?.id, 'Tab reaches the first control').toBe(expected[0]);
+  const seen: Focused[] = [first!];
+  for (let k = 1; k < expected.length; k++) {
+    await page.keyboard.press(tab);
+    const f = await focusedInfo(page);
+    expect(f, `Tab ${k + 1} lands on a panel control`).not.toBeNull();
+    seen.push(f!);
+  }
+  expect(seen.map((f) => f.id)).toEqual(expected);
+  expect(new Set(seen.map((f) => f.id)).size, 'each control receives focus exactly once').toBe(expected.length);
 
-    // ARIA names equal the legends (spot checks) and axe-core finds no missing names
-    await expect(ctl(page, 'vcf-freq')).toHaveAccessibleName('VCF FREQ');
-    await expect(ctl(page, 'patch-3')).toHaveAccessibleName('PATCH 3');
-    await expect(ctl(page, 'tune')).toHaveAccessibleName('TUNE');
-    await axeNames(page, `${mode} panel`);
-    await openBankManager(page);
-    await axeNames(page, `${mode} bank manager`);
-    await closeOverlay(page);
-    await openSettings(page);
-    await axeNames(page, `${mode} settings`);
-    await closeOverlay(page);
-  });
-}
+  // visual order: section indices never go back (sections left to right, memory row, right edge)
+  const sectionIndex = seen.map((f) => BOXES.findIndex(([id]) => id === f.section));
+  expect(sectionIndex.every((i) => i >= 0), 'every control lies in its §5.2 box').toBe(true);
+  for (let k = 1; k < sectionIndex.length; k++) {
+    expect(sectionIndex[k], `${seen[k].id} after ${seen[k - 1].id}`).toBeGreaterThanOrEqual(sectionIndex[k - 1]);
+  }
+  // the visible focus ring: 2 px --legend (#ECE8DC)
+  for (const f of seen) {
+    expect(f.ring, `focus ring of ${f.id}`).toEqual({ style: 'solid', width: '2px', color: 'rgb(236, 232, 220)', visible: true });
+  }
+  // after the right edge: the top strip's BANKS and SETTINGS buttons (DECISIONS.md), then Tab leaves the panel
+  for (const nav of ['nav-bank', 'nav-settings']) {
+    await page.keyboard.press(tab);
+    await expect(page.getByTestId(nav), `Tab after the right edge reaches ${nav}`).toBeFocused();
+    await expect(page.getByTestId(nav)).toHaveCSS('outline-width', '2px');
+  }
+  await page.keyboard.press(tab);
+  const next = await focusedInfo(page);
+  expect(next?.id ?? null, 'no panel control after the top strip').toBeNull();
+  await expect(page.getByTestId('nav-settings')).not.toBeFocused();
+
+  // ARIA names equal the legends (spot checks) and axe-core finds no missing names
+  await expect(ctl(page, 'vcf-freq')).toHaveAccessibleName('VCF FREQ');
+  await expect(ctl(page, 'patch-3')).toHaveAccessibleName('PATCH 3');
+  await expect(ctl(page, 'tune')).toHaveAccessibleName('TUNE');
+  await axeNames(page, 'panel');
+  await openBankManager(page);
+  await axeNames(page, 'bank manager');
+  await closeOverlay(page);
+  await openSettings(page);
+  await axeNames(page, 'settings');
+  await closeOverlay(page);
+});

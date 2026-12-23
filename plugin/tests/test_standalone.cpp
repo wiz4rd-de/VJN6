@@ -233,7 +233,6 @@ TEST_CASE("R-S3: a connecting UI first receives the complete state, then the hos
   CHECK(ui.messages[0].find(R"("bank":[)") != std::string::npos);
   CHECK(ui.messages[1].find(R"("t":"env")") != std::string::npos);
   CHECK(ui.messages[1].find(R"("build":"plugin")") != std::string::npos);
-  CHECK(ui.messages[1].find(R"("midiOutAvailable":true)") != std::string::npos);
   // a change from any source reaches the UI on the next poll
   ui.messages.clear();
   host.process(midiOf({0xB0, 74, 64}));

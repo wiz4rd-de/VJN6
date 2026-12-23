@@ -6,12 +6,10 @@ import {
   expect,
   F,
   openApp,
-  openBankManager,
   openSettings,
   P,
   peakRmsOver,
   setChorusNoiseOff,
-  setMode,
   SOUND_DB,
   startApp,
   state,
@@ -66,60 +64,31 @@ test.describe('AC-SC2 web fallback states', () => {
       await page.waitForFunction(() => window.__vjn6Test!.env().midiAvailable === false);
       const dlg = await openSettings(page);
       await expect(dlg.getByTestId('set-midi-state')).toHaveText('MIDI not available — use the computer keyboard.');
-      await expect(dlg.getByTestId('set-midi-output')).toHaveCount(0);
     });
   });
 
   test.describe('granted without SysEx', () => {
     test.use({ midiMode: 'nosysex' });
-    test('AC-SC2 granted without SysEx: "SysEx not permitted — SysEx disabled." and Send patch disabled', async ({
+    test('AC-SC2 granted without SysEx: "SysEx not permitted — SysEx disabled."', async ({
       page,
     }) => {
       await openApp(page);
       await startApp(page);
       await page.waitForFunction(() => window.__vjn6Test!.env().midiAvailable === true);
-      // 106 mode with MIDI function III and the output chosen: only the missing SysEx permission blocks it
-      await setMode(page, '106');
-      let dlg = await openSettings(page);
+      const dlg = await openSettings(page);
       await expect(dlg.getByTestId('set-sysex-state')).toHaveText('SysEx not permitted — SysEx disabled.');
-      await expect(dlg.getByTestId('set-midi-function-3')).toHaveAttribute('aria-pressed', 'true');
-      await dlg.getByTestId('set-midi-output').selectOption({ label: 'VJN6 Test Synth' });
-      await page.waitForFunction(() => window.__vjn6Test!.env().midiOutAvailable === true);
-      await page.keyboard.press('Escape');
-      dlg = await openBankManager(page);
-      const send = dlg.getByTestId('bm-send-patch');
-      await expect(send).toHaveAttribute('aria-disabled', 'true');
-      await expect(send).toHaveAttribute('title', 'SysEx not permitted');
-      await expect(send).toBeDisabled(); // aria-disabled: Playwright and assistive tech see it as disabled
-      const before = (await state(page)).seq;
-      await send.click({ force: true }); // a click on the disabled button sends nothing
-      await page.waitForTimeout(200);
-      expect(await page.evaluate(() => window.__midiDouble!.sent())).toEqual([]);
-      expect((await state(page)).seq).toBe(before);
     });
   });
 
-  test('AC-SC2 (contrast) granted with SysEx: the same setup enables Send patch, which sends one F0 41 31', async ({
+  test('AC-SC2 (contrast) granted with SysEx: no SysEx message in Settings', async ({
     page,
   }) => {
     await openApp(page);
     await startApp(page);
     await page.waitForFunction(() => window.__vjn6Test!.env().sysexPermitted === true);
-    await setMode(page, '106');
-    let dlg = await openSettings(page);
+    const dlg = await openSettings(page);
+    await expect(dlg.getByTestId('set-midi-inputs')).toBeVisible();
     await expect(dlg.getByTestId('set-sysex-state')).toHaveCount(0);
-    await dlg.getByTestId('set-midi-output').selectOption({ label: 'VJN6 Test Synth' });
-    await page.waitForFunction(() => window.__vjn6Test!.env().midiOutAvailable === true);
-    await page.keyboard.press('Escape');
-    dlg = await openBankManager(page);
-    const send = dlg.getByTestId('bm-send-patch');
-    await expect(send).toHaveAttribute('aria-disabled', 'false');
-    await page.evaluate(() => window.__midiDouble!.clearSent());
-    await send.click();
-    await expect.poll(() => page.evaluate(() => window.__midiDouble!.sent())).toHaveLength(1);
-    const [msg] = await page.evaluate(() => window.__midiDouble!.sent());
-    expect(msg.slice(0, 5)).toEqual([0xf0, 0x41, 0x31, 0x00, 0x00]);
-    expect(msg).toHaveLength(24);
   });
 });
 

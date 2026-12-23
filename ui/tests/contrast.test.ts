@@ -34,7 +34,7 @@ describe('AC-U3.1 contrast of the R-U3 pairs in theme.css', () => {
     expect(t['--legend']).toBe('#ECE8DC');
     expect(t['--overlay']).toBe('#24221F');
     expect(t['--tooltip']).toBe('#0E0E0E');
-    expect(Object.keys(t)).toHaveLength(21);
+    expect(Object.keys(t)).toHaveLength(19);
   });
 
   it('AC-U3.1 overlay text (--legend on --overlay) is at least 4.5:1', () => {

@@ -1,8 +1,8 @@
 # VJN6
 
 VJN6 is a six-voice virtual-analog polysynth that reproduces the sound and the front-panel workflow of
-two classic early-1980s Roland polysynths, the Juno-60 and, as a second engine mode, the Juno-106 (shown
-in VJN6 only as modes **60** and **106**; VJN6 is not affiliated with Roland). One signal path
+the Roland Juno-60, an early-1980s polysynth, and adds two things from its successor, the Juno-106: the
+low-frequency bass boost and portamento (VJN6 is not affiliated with Roland). One signal path
 (DCO → HPF → VCF → VCA → chorus), modelled from the published schematics and service literature, runs in
 three builds from one C++ engine (`vjn6_core`) and one Svelte UI: a standalone desktop app, a VST3/AU
 instrument plugin (JUCE 9) and a locally hosted web page (WebAssembly AudioWorklet). SPEC.md is the
@@ -193,7 +193,7 @@ label `licence`, from `cmake/LicenceTests.cmake`). Licences of everything shippe
 
 ## Benchmarks (§9.1, AC-N1.1)
 
-106 mode, UNISON ×6, default BRASS patch with Chorus I, 2× oversampling, 48 kHz, 10 s, median of 5 runs;
+Six-note chord with portamento, default BRASS patch with Chorus I, 2× oversampling, 48 kHz, 10 s, median of 5 runs;
 each run prints its % of real time and µs per 128-sample block, and the program exits non-zero at or above
 the gate (native 8 %, WASM 35 %):
 
@@ -219,11 +219,11 @@ with an intended change.
 python3 tools/syx_inspect.py patch.syx     # decode SysEx messages (§4.5) and show how VJN6 would import the file
 python3 tools/syx_inspect.py --brief bank.syx
 
-# §15.4 measurement protocol (not a gate): MIDI files + results templates for 106 and 60 mode
+# §15.4 measurement protocol (not a gate): MIDI files + results templates for a Juno-106 and a Juno-60
 python3 tools/capture/make_protocol.py -o vjn6-capture
 # analyse a 96 kHz / 24-bit recording of vjn6-protocol-106.mid played in one take ...
 python3 tools/capture/analyze.py --recording take.wav --mode 106 -o results-106.csv
-# ... or one file per step (<step id>.wav), e.g. for a panel set by hand in 60 mode
+# ... or one file per step (<step id>.wav), e.g. for a panel set by hand on a Juno-60 (VJN6 is compared with --mode 60)
 python3 tools/capture/analyze.py --steps-dir takes-60 --mode 60 -o results-60.csv
 ```
 

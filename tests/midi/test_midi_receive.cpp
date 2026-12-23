@@ -9,7 +9,6 @@ using namespace vjn6;
 using namespace vjn6::test;
 
 namespace {
-const char* modeName(Mode m) { return m == Mode::J106 ? "106" : "60"; }
 
 void pc(Rig& r, int program, int ch = 0) {
   const uint8_t m[2] = {static_cast<uint8_t>(0xC0 | ch), static_cast<uint8_t>(program)};
@@ -25,33 +24,31 @@ Snapshot snap(Rig& r) {
 }  // namespace
 
 TEST_CASE("AC-M1.1 receive channel 3: omni off accepts only channel 3, omni on accepts both", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    for (int omni : {0, 1}) {
-      INFO("mode " << modeName(m) << " omni " << omni);
-      Rig r(48000.0, m);
-      r.apply(Command::setPerf(P_MIDI_CHANNEL, 3, Source::Overlay));
-      r.apply(Command::setPerf(P_OMNI, omni, Source::Overlay));
-      r.toBoundary();
-      r.noteOn(60, 100, 0);  // channel 1
-      r.noteOn(64, 100, 2);  // channel 3
-      settle(r);
-      CHECK(voiceOf(r, 64) >= 0);
-      CHECK((voiceOf(r, 60) >= 0) == (omni == 1));
-      // the sounding notes are audible
-      const Stereo s = r.render(4800);
-      CHECK(peakAbs(s.L) > 0.01);
-      // other channel messages follow the same filter (CC74 on channel 1)
-      r.cc(74, 5, 0);
-      settle(r);
-      CHECK((r.st().edit.v[B_VCF_FREQ] == 5) == (omni == 1));
-      r.cc(74, 9, 2);
-      settle(r);
-      CHECK(r.st().edit.v[B_VCF_FREQ] == 9);
-    }
+  for (int omni : {0, 1}) {
+    INFO(" omni " << omni);
+    Rig r(48000.0);
+    r.apply(Command::setPerf(P_MIDI_CHANNEL, 3, Source::Overlay));
+    r.apply(Command::setPerf(P_OMNI, omni, Source::Overlay));
+    r.toBoundary();
+    r.noteOn(60, 100, 0);  // channel 1
+    r.noteOn(64, 100, 2);  // channel 3
+    settle(r);
+    CHECK(voiceOf(r, 64) >= 0);
+    CHECK((voiceOf(r, 60) >= 0) == (omni == 1));
+    // the sounding notes are audible
+    const Stereo s = r.render(4800);
+    CHECK(peakAbs(s.L) > 0.01);
+    // other channel messages follow the same filter (CC74 on channel 1)
+    r.cc(74, 5, 0);
+    settle(r);
+    CHECK((r.st().edit.v[B_VCF_FREQ] == 5) == (omni == 1));
+    r.cc(74, 9, 2);
+    settle(r);
+    CHECK(r.st().edit.v[B_VCF_FREQ] == 9);
   }
 }
 
-TEST_CASE("AC-M1.2 patch-field CCs write the stored value in both modes", "[midi]") {
+TEST_CASE("AC-M1.2 patch-field CCs write the stored value", "[midi]") {
   struct CcCase {
     int cc, value, field, expect;
   };
@@ -70,236 +67,193 @@ TEST_CASE("AC-M1.2 patch-field CCs write the stored value in both modes", "[midi
       {93, 50, W_CHORUS, 1},    {93, 63, W_CHORUS, 1},     {93, 64, W_CHORUS, 2},   {93, 95, W_CHORUS, 2},
       {93, 96, W_CHORUS, 3},    {93, 100, W_CHORUS, 3},
   };
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    const bool is106 = m == Mode::J106;
-    (void)is106;
-    Rig r(48000.0, m);
-    r.toBoundary();
-    r.events();
+  Rig r(48000.0);
+  r.toBoundary();
+  r.events();
 
-      for (const CcCase& c : cases) {
-        INFO("CC" << c.cc << " = " << c.value);
-        const int before = r.st().edit.v[c.field];
-        r.cc(c.cc, c.value);
-        settle(r);
-        CHECK(r.st().edit.v[c.field] == c.expect);
-        const auto ev = r.events();
-        int changed = 0;
-        for (const Event& e : ev)
-          if (e.type == EventType::FieldChanged && e.a == c.field) {
-            ++changed;
-            CHECK(e.b == static_cast<uint8_t>(Origin::Midi));
-          }
-        CHECK(changed == (before != c.expect ? 1 : 0));
-        CHECK(midiOutOf(ev).empty());  // external changes are never transmitted (R-S2)
-      }
-      }
+    for (const CcCase& c : cases) {
+      INFO("CC" << c.cc << " = " << c.value);
+      const int before = r.st().edit.v[c.field];
+      r.cc(c.cc, c.value);
+      settle(r);
+      CHECK(r.st().edit.v[c.field] == c.expect);
+      const auto ev = r.events();
+      int changed = 0;
+      for (const Event& e : ev)
+        if (e.type == EventType::FieldChanged && e.a == c.field) {
+          ++changed;
+          CHECK(e.b == static_cast<uint8_t>(Origin::Midi));
+        }
+      CHECK(changed == (before != c.expect ? 1 : 0));
+    }
 }
 
-TEST_CASE("AC-M1.2 CC20 64 -> HPF 2, CC93 50 -> I, CC93 100 -> I+II (shown as I in 106), CC12 100 -> 4'", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    const bool is106 = m == Mode::J106;
-    (void)is106;
-    Rig r(48000.0, m);
-    r.toBoundary();
-    r.events();
+TEST_CASE("AC-M1.2 CC20 64 -> HPF 2, CC93 50 -> I, CC93 100 -> I+II, CC12 100 -> 4'", "[midi]") {
+  Rig r(48000.0);
+  r.toBoundary();
+  r.events();
 
-      r.cc(20, 64);
-      r.cc(93, 50);
-      r.cc(12, 100);
-      settle(r);
-      CHECK(r.st().edit.v[W_HPF] == 2);
-      CHECK(r.st().edit.v[W_CHORUS] == 1);
-      CHECK(r.st().edit.v[W_RANGE] == 2);  // 4', stored in both modes
-      CHECK(lit(r, L_RANGE4) == is106);      // 60 mode has no RANGE LED (v3.2 C-2)
-      r.cc(93, 100);
-      settle(r);
-      CHECK(r.st().edit.v[W_CHORUS] == 3);  // stored in both modes
-      CHECK(lit(r, L_CHORUS_I));            // 60: I and II lit; 106: shown as I
-      CHECK(lit(r, L_CHORUS_II) == !is106);
-      CHECK(r.eng().chorus().mode() == 1 + (is106 ? 0 : 2));  // rendered as I in 106 mode
-      }
+    r.cc(20, 64);
+    r.cc(93, 50);
+    r.cc(12, 100);
+    settle(r);
+    CHECK(r.st().edit.v[W_HPF] == 2);
+    CHECK(r.st().edit.v[W_CHORUS] == 1);
+    CHECK(r.st().edit.v[W_RANGE] == 2);  // 4', stored without effect
+    r.cc(93, 100);
+    settle(r);
+    CHECK(r.st().edit.v[W_CHORUS] == 3);
+    CHECK(lit(r, L_CHORUS_I));
+    CHECK(lit(r, L_CHORUS_II));
+    CHECK(r.eng().chorus().mode() == 3);
 }
 
-TEST_CASE("AC-M1.2 performance CCs (CC30, CC86, CC87, CC5, CC65, CC7) per mode", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    const bool is106 = m == Mode::J106;
-    (void)is106;
-    Rig r(48000.0, m);
-    r.toBoundary();
-    r.events();
+TEST_CASE("AC-M1.2 performance CCs (CC30, CC87, CC5, CC65, CC7)", "[midi]") {
+  Rig r(48000.0);
+  r.toBoundary();
+  r.events();
 
-      r.cc(30, 64);
-      settle(r);
-      CHECK(r.st().perf.v[P_LFO_TRIG_MODE] == (is106 ? 0 : 1));  // ignored in 106 mode
-      r.cc(30, 63);
-      settle(r);
-      CHECK(r.st().perf.v[P_LFO_TRIG_MODE] == 0);
-      r.cc(86, 50);
-      settle(r);
-      CHECK(r.st().perf.v[P_KEY_MODE] == (is106 ? 1 : 0));  // ignored in 60 mode
-      r.cc(86, 86);
-      settle(r);
-      CHECK(r.st().perf.v[P_KEY_MODE] == (is106 ? 2 : 0));
-      r.cc(86, 42);
-      settle(r);
-      CHECK(r.st().perf.v[P_KEY_MODE] == 0);
-      r.cc(87, 99);
-      settle(r);
-      CHECK(r.st().perf.v[P_BEND_DCO] == 99);
-      r.cc(5, 77);
-      r.cc(65, 64);
-      settle(r);
-      CHECK(r.st().perf.v[P_PORTA_TIME] == (is106 ? 77 : 32));  // ignored in 60 mode
-      CHECK(r.st().perf.v[P_PORTA_ON] == (is106 ? 1 : 0));
-      r.cc(65, 63);
-      settle(r);
-      CHECK(r.st().perf.v[P_PORTA_ON] == 0);
-      r.cc(7, 50);
-      settle(r);
-      CHECK(r.st().perf.v[P_VOLUME] == 50);
-      // a performance control never sets EDITED
-      CHECK_FALSE(r.st().edited);
-      }
+    r.cc(30, 64);
+    settle(r);
+    CHECK(r.st().perf.v[P_LFO_TRIG_MODE] == 1);
+    r.cc(30, 63);
+    settle(r);
+    CHECK(r.st().perf.v[P_LFO_TRIG_MODE] == 0);
+    r.cc(87, 99);
+    settle(r);
+    CHECK(r.st().perf.v[P_BEND_DCO] == 99);
+    r.cc(5, 77);
+    r.cc(65, 64);
+    settle(r);
+    CHECK(r.st().perf.v[P_PORTA_TIME] == 77);  // both modes
+    CHECK(r.st().perf.v[P_PORTA_ON] == 1);
+    r.cc(65, 63);
+    settle(r);
+    CHECK(r.st().perf.v[P_PORTA_ON] == 0);
+    r.cc(7, 50);
+    settle(r);
+    CHECK(r.st().perf.v[P_VOLUME] == 50);
+    // a performance control never sets EDITED
+    CHECK_FALSE(r.st().edited);
 }
 
 TEST_CASE("AC-M1.2 notes, velocity 0, pitch bend, CC1, CC64, CC120, CC123", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    const bool is106 = m == Mode::J106;
-    (void)is106;
-    Rig r(48000.0, m);
-    useV31BankLayout(r);
-    r.toBoundary();
-    r.events();
+  Rig r(48000.0);
+  useV31BankLayout(r);
+  r.toBoundary();
+  r.events();
 
-      r.noteOn(60, 1);
-      settle(r);
-      REQUIRE(voiceOf(r, 60) >= 0);
-      r.noteOn(60, 0);  // velocity 0 = off
-      settle(r);
-      CHECK(voiceOf(r, 60) < 0);
-      r.noteOn(62);
-      settle(r);
-      r.noteOff(62);
-      settle(r);
-      CHECK(voiceOf(r, 62) < 0);
+    r.noteOn(60, 1);
+    settle(r);
+    REQUIRE(voiceOf(r, 60) >= 0);
+    r.noteOn(60, 0);  // velocity 0 = off
+    settle(r);
+    CHECK(voiceOf(r, 60) < 0);
+    r.noteOn(62);
+    settle(r);
+    r.noteOff(62);
+    settle(r);
+    CHECK(voiceOf(r, 62) < 0);
 
-      r.bend(0);
-      settle(r);
-      CHECK(r.core().lever() == -1.0f);
-      r.bend(8192);
-      settle(r);
-      CHECK(r.core().lever() == 0.0f);
-      r.bend(16383);
-      settle(r);
-      CHECK(r.core().lever() == 1.0f);
-      r.bend(8192 + 4096);
-      settle(r);
-      CHECK(std::fabs(r.core().lever() - 4096.0f / 8191.0f) < 1e-6f);
+    r.bend(0);
+    settle(r);
+    CHECK(r.core().lever() == -1.0f);
+    r.bend(8192);
+    settle(r);
+    CHECK(r.core().lever() == 0.0f);
+    r.bend(16383);
+    settle(r);
+    CHECK(r.core().lever() == 1.0f);
+    r.bend(8192 + 4096);
+    settle(r);
+    CHECK(std::fabs(r.core().lever() - 4096.0f / 8191.0f) < 1e-6f);
 
-      r.cc(1, 64);
-      settle(r);
-      Snapshot s = snap(r);
-      CHECK(s.push == is106);          // 106: lever push
-      CHECK(s.lfoTrigHeld == !is106);  // 60: LFO TRIG held
-      CHECK(lit(r, L_LFO_TRIG) == !is106);
-      r.cc(1, 63);
-      settle(r);
-      s = snap(r);
-      CHECK_FALSE(s.push);
-      CHECK_FALSE(s.lfoTrigHeld);
+    r.cc(1, 64);
+    settle(r);
+    Snapshot s = snap(r);
+    CHECK(s.lfoTrigHeld);
+    CHECK(lit(r, L_LFO_TRIG));
+    r.cc(1, 63);
+    settle(r);
+    s = snap(r);
+    CHECK_FALSE(s.lfoTrigHeld);
 
-      // CC64 hold pedal
-      r.noteOn(64);
-      settle(r);
-      r.cc(64, 64);
-      r.noteOff(64);
-      settle(r);
-      CHECK(voiceOf(r, 64) >= 0);
-      r.cc(64, 63);
-      settle(r);
-      CHECK(voiceOf(r, 64) < 0);
+    // CC64 hold pedal
+    r.noteOn(64);
+    settle(r);
+    r.cc(64, 64);
+    r.noteOff(64);
+    settle(r);
+    CHECK(voiceOf(r, 64) >= 0);
+    r.cc(64, 63);
+    settle(r);
+    CHECK(voiceOf(r, 64) < 0);
 
-      // CC123: voices release (still active while releasing)
-      Patch p = r.st().edit;
-      r.cc(72, 100);  // long release
-      r.noteOn(65);
-      r.noteOn(67);
-      settle(r);
-      CHECK(countHeld(r) == 2);
-      r.cc(123, 0);
-      settle(r);
-      CHECK(countHeld(r) == 0);
-      CHECK(countActive(r) == 2);
-      // CC120: voices stop at once
-      r.noteOn(65);
-      r.noteOn(67);
-      settle(r);
-      r.cc(120, 0);
-      settle(r);
-      CHECK(countHeld(r) == 0);
-      CHECK(countActive(r) == 0);
-      (void)p;
-      }
+    // CC123: voices release (still active while releasing)
+    Patch p = r.st().edit;
+    r.cc(72, 100);  // long release
+    r.noteOn(65);
+    r.noteOn(67);
+    settle(r);
+    CHECK(countHeld(r) == 2);
+    r.cc(123, 0);
+    settle(r);
+    CHECK(countHeld(r) == 0);
+    CHECK(countActive(r) == 2);
+    // CC120: voices stop at once
+    r.noteOn(65);
+    r.noteOn(67);
+    settle(r);
+    r.cc(120, 0);
+    settle(r);
+    CHECK(countHeld(r) == 0);
+    CHECK(countActive(r) == 0);
+    (void)p;
 }
 
 TEST_CASE("AC-M1.2 program change and SysEx", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    const bool is106 = m == Mode::J106;
-    (void)is106;
-    Rig r(48000.0, m);
-    r.toBoundary();
-    r.events();
+  Rig r(48000.0);
+  r.toBoundary();
+  r.events();
 
-      pc(r, 5);
-      settle(r);
-      CHECK(r.st().currentSlot == 6);
-      CHECK(r.st().edit == r.st().bank[5].patch);
-      pc(r, 127);
-      settle(r);
-      CHECK(r.st().currentSlot == 128);
-      Patch p = initPatch();
-      p.v[B_VCF_FREQ] = 33;
-      r.sysex(dumpMsg(0x31, 0, 0, p));
-      settle(r);
-      CHECK(r.st().edit.v[B_VCF_FREQ] == 33);
-      CHECK(r.st().manual);
-      }
+    pc(r, 5);
+    settle(r);
+    CHECK(r.st().currentSlot == 6);
+    CHECK(r.st().edit == r.st().bank[5].patch);
+    pc(r, 127);
+    settle(r);
+    CHECK(r.st().currentSlot == 128);
+    Patch p = initPatch();
+    p.v[B_VCF_FREQ] = 33;
+    r.sysex(dumpMsg(0x31, 0, 0, p));
+    settle(r);
+    CHECK(r.st().edit.v[B_VCF_FREQ] == 33);
+    CHECK(r.st().manual);
 }
 
 TEST_CASE("AC-M1.2 an unlisted CC changes nothing", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    const bool is106 = m == Mode::J106;
-    (void)is106;
-    Rig r(48000.0, m);
-    r.toBoundary();
-    r.events();
+  Rig r(48000.0);
+  r.toBoundary();
+  r.events();
 
-      const Patch before = r.st().edit;
-      const PerfSettings perfBefore = r.st().perf;
-      for (int c : {0, 2, 4, 6, 8, 10, 11, 29, 31, 32, 63, 66, 67, 70, 76, 80, 85, 88, 91, 94, 100, 101, 121, 122, 124, 127}) {
-        r.cc(c, 127);
-        r.cc(c, 0);
-        r.cc(c, 70);
-      }
-      settle(r);
-      CHECK(r.st().edit == before);
-      for (int p = 0; p < P_COUNT; ++p) CHECK(r.st().perf.v[p] == perfBefore.v[p]);
-      const auto ev = r.events();
-      CHECK(countEvents(ev, EventType::FieldChanged) == 0);
-      CHECK(countEvents(ev, EventType::PerfChanged) == 0);
-      CHECK_FALSE(r.st().edited);
-      }
+    const Patch before = r.st().edit;
+    const PerfSettings perfBefore = r.st().perf;
+    for (int c : {0, 2, 4, 6, 8, 10, 11, 29, 31, 32, 63, 66, 67, 70, 76, 80, 85, 86, 88, 91, 94, 100, 101, 121, 122, 124, 127}) {
+      r.cc(c, 127);
+      r.cc(c, 0);
+      r.cc(c, 70);
+    }
+    settle(r);
+    CHECK(r.st().edit == before);
+    for (int p = 0; p < P_COUNT; ++p) CHECK(r.st().perf.v[p] == perfBefore.v[p]);
+    const auto ev = r.events();
+    CHECK(countEvents(ev, EventType::FieldChanged) == 0);
+    CHECK(countEvents(ev, EventType::PerfChanged) == 0);
+    CHECK_FALSE(r.st().edited);
 }
 
 TEST_CASE("AC-M1.2 F8 / FA drive the arpeggio, FB / FC have no effect", "[midi]") {
-  Rig r(48000.0, Mode::J60);
+  Rig r(48000.0);
   r.apply(Command::setPerf(P_ARP_RATE, 0, Source::Panel));  // 1.5 steps/s: internal steps 667 ms apart
   r.apply(Command::press(Button::ArpOn));
   r.toBoundary();
@@ -345,62 +299,10 @@ TEST_CASE("AC-M1.2 F8 / FA drive the arpeggio, FB / FC have no effect", "[midi]"
   CHECK(arpNote() == 67);
 }
 
-TEST_CASE("AC-M1.3 106 MIDI functions I / II / III gate the message classes", "[midi]") {
-  for (int fn = 1; fn <= 3; ++fn) {
-    INFO("function " << fn);
-    Rig r(48000.0, Mode::J106);
-    r.apply(Command::setPerf(P_MIDI_FUNCTION, fn, Source::Overlay));
-    r.toBoundary();
-    // note: every function
-    r.noteOn(60);
-    settle(r);
-    CHECK(voiceOf(r, 60) >= 0);
-    // CC64: every function
-    r.cc(64, 127);
-    r.noteOff(60);
-    settle(r);
-    CHECK(voiceOf(r, 60) >= 0);
-    // program change: II, III
-    pc(r, 9);
-    settle(r);
-    CHECK((r.st().currentSlot == 10) == (fn >= 2));
-    // pitch bend: II, III
-    r.bend(16383);
-    settle(r);
-    CHECK((r.core().lever() == 1.0f) == (fn >= 2));
-    // CC1: II, III
-    r.cc(1, 127);
-    settle(r);
-    CHECK(snap(r).push == (fn >= 2));
-    // CC74: III
-    const int freq = r.st().edit.v[B_VCF_FREQ];
-    r.cc(74, freq == 3 ? 4 : 3);
-    settle(r);
-    CHECK((r.st().edit.v[B_VCF_FREQ] != freq) == (fn == 3));
-    // SysEx: III
-    Patch p = r.st().edit;
-    p.v[B_VCF_RES] = 99;
-    r.sysex(dumpMsg(0x31, 0, 0, p));
-    settle(r);
-    CHECK((r.st().edit.v[B_VCF_RES] == 99) == (fn == 3));
-    CHECK(r.st().manual == (fn == 3));
-    // CC123: every function (also clears the CC64 hold)
-    REQUIRE(countHeld(r) == 1);
-    r.cc(123, 0);
-    settle(r);
-    CHECK(countHeld(r) == 0);
-    // CC120: every function
-    r.noteOn(62);
-    settle(r);
-    r.cc(120, 0);
-    settle(r);
-    CHECK(countActive(r) == 0);
-  }
-}
 
-TEST_CASE("AC-M1.3 60 mode accepts everything whatever the MIDI function setting", "[midi]") {
+TEST_CASE("AC-M1.3 everything is accepted whatever the stored MIDI function", "[midi]") {
   {
-    Rig r(48000.0, Mode::J60);
+    Rig r(48000.0);
     r.apply(Command::setPerf(P_MIDI_FUNCTION, 1, Source::Overlay));
     r.toBoundary();
     pc(r, 9);
@@ -419,62 +321,40 @@ TEST_CASE("AC-M1.3 60 mode accepts everything whatever the MIDI function setting
 }
 
 TEST_CASE("AC-M1.4 velocity to VCA off: identical; on: gain (v/127)^0.5", "[midi]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    INFO("mode " << modeName(m));
-    std::vector<float> ref;
-    double refPeak[2] = {0, 0};
-    for (int on : {0, 1}) {
-      for (int vel : {127, 64, 1}) {
-        INFO("velocity->VCA " << on << " velocity " << vel);
-        Rig r(48000.0, m);
-        r.testPatch();
-        r.apply(Command::setSetting(S_VELOCITY, on));
-        r.toBoundary();
-        r.noteOn(60, vel);
-        const Stereo s = r.render(24000);
-        const int vi = voiceOf(r, 60);
-        REQUIRE(vi >= 0);
-        const double expect = on ? std::sqrt(vel / 127.0) : 1.0;
-        CHECK(std::fabs(r.eng().voice(vi).velGain - expect) < 1e-12);
-        const double pk = peakAbs(s.L, 12000);
-        if (vel == 127) refPeak[on] = pk;
-        if (!on) {
-          if (vel == 127) ref = s.L;
-          else CHECK(s.L == ref);  // identical renders whatever the velocity
-        } else {
-          CHECK(std::fabs(pk / refPeak[1] / expect - 1.0) < 0.01);
-        }
+  std::vector<float> ref;
+  double refPeak[2] = {0, 0};
+  for (int on : {0, 1}) {
+    for (int vel : {127, 64, 1}) {
+      INFO("velocity->VCA " << on << " velocity " << vel);
+      Rig r(48000.0);
+      r.testPatch();
+      r.apply(Command::setSetting(S_VELOCITY, on));
+      r.toBoundary();
+      r.noteOn(60, vel);
+      const Stereo s = r.render(24000);
+      const int vi = voiceOf(r, 60);
+      REQUIRE(vi >= 0);
+      const double expect = on ? std::sqrt(vel / 127.0) : 1.0;
+      CHECK(std::fabs(r.eng().voice(vi).velGain - expect) < 1e-12);
+      const double pk = peakAbs(s.L, 12000);
+      if (vel == 127) refPeak[on] = pk;
+      if (!on) {
+        if (vel == 127) ref = s.L;
+        else CHECK(s.L == ref);  // identical renders whatever the velocity
+      } else {
+        CHECK(std::fabs(pk / refPeak[1] / expect - 1.0) < 0.01);
       }
     }
   }
 }
 
-TEST_CASE("AC-M1.4 velocity to VCA applies to every UNISON voice", "[midi]") {
-  Rig r(48000.0, Mode::J106);
-  r.testPatch();
-  r.apply(Command::setSetting(S_VELOCITY, 1));
-  r.apply(Command::setPerf(P_KEY_MODE, 2, Source::Panel));
-  r.toBoundary();
-  r.noteOn(60, 32);
-  settle(r);
-  for (int i = 0; i < k::kVoices; ++i) CHECK(std::fabs(r.eng().voice(i).velGain - std::sqrt(32 / 127.0)) < 1e-12);
-  r.noteOn(64, 100);
-  settle(r);
-  for (int i = 0; i < k::kVoices; ++i) CHECK(std::fabs(r.eng().voice(i).velGain - std::sqrt(100 / 127.0)) < 1e-12);
-  r.noteOff(64);  // return to 60: its own velocity
-  settle(r);
-  for (int i = 0; i < k::kVoices; ++i) {
-    CHECK(r.eng().voice(i).note == 60);
-    CHECK(std::fabs(r.eng().voice(i).velGain - std::sqrt(32 / 127.0)) < 1e-12);
-  }
-}
 
 TEST_CASE("AC-M1.5 CC120 / CC123 / receive-channel change clear notes, the HOLD set and the arpeggio", "[midi]") {
   enum Action { kCC120, kCC123, kChannel, kOmni };
   for (int arp : {0, 1}) {
     for (Action a : {kCC120, kCC123, kChannel, kOmni}) {
       INFO("arpeggio " << arp << " action " << a);
-      Rig r(48000.0, Mode::J60);
+      Rig r(48000.0);
       r.testPatch();
       r.st().edit.v[B_ENV_R] = 90;  // a release that lasts
       r.apply(Command::setPerf(P_OMNI, 0, Source::Overlay));
@@ -527,7 +407,7 @@ TEST_CASE("AC-M1.5 CC120 / CC123 / receive-channel change clear notes, the HOLD 
 }
 
 TEST_CASE("AC-M1.5 a receive-channel change keeps computer-keyboard keys that are down", "[midi]") {
-  Rig r(48000.0, Mode::J60);
+  Rig r(48000.0);
   r.toBoundary();
   r.apply(Command::press(Button::Hold));
   r.noteOn(60);
@@ -542,7 +422,7 @@ TEST_CASE("AC-M1.5 a receive-channel change keeps computer-keyboard keys that ar
 
 TEST_CASE("AC-M2.1 SysEx in 1-byte chunks with F8, a 30-byte SysEx, running status", "[midi]") {
   SECTION("a 24-byte patch in 1-byte chunks with an interleaved F8 loads; the F8 is acted on") {
-    Rig r(48000.0, Mode::J60);
+    Rig r(48000.0);
     // a running arpeggio shows that the F8 inside the SysEx is acted on (it plays a step at once)
     r.apply(Command::setPerf(P_ARP_RATE, 0, Source::Panel));
     r.apply(Command::press(Button::ArpOn));
@@ -570,52 +450,48 @@ TEST_CASE("AC-M2.1 SysEx in 1-byte chunks with F8, a 30-byte SysEx, running stat
     CHECK(voiceOf(r, 67) >= 0);  // the F8 played the next step (internal steps are 667 ms apart)
   }
   SECTION("a 30-byte SysEx is discarded") {
-    for (Mode m : {Mode::J60, Mode::J106}) {
-      Rig r(48000.0, m);
-      r.toBoundary();
-      const Patch before = r.st().edit;
-      Patch p = initPatch();
-      p.v[B_VCF_FREQ] = 21;
-      auto msg = dumpMsg(0x31, 0, 0, p);
-      msg.pop_back();
-      for (int i = 0; i < 6; ++i) msg.push_back(0x11);
-      msg.push_back(0xF7);
-      REQUIRE(msg.size() == 30);
-      r.sysex(msg);
-      settle(r);
-      CHECK(r.st().edit == before);
-      CHECK_FALSE(r.st().manual);
-      CHECK(r.core().led().message == LedMessage::None);
-      // the stream recovers: the next message loads
-      r.sysex(dumpMsg(0x31, 0, 0, p));
-      settle(r);
-      CHECK(r.st().edit.v[B_VCF_FREQ] == 21);
-    }
+    Rig r(48000.0);
+    r.toBoundary();
+    const Patch before = r.st().edit;
+    Patch p = initPatch();
+    p.v[B_VCF_FREQ] = 21;
+    auto msg = dumpMsg(0x31, 0, 0, p);
+    msg.pop_back();
+    for (int i = 0; i < 6; ++i) msg.push_back(0x11);
+    msg.push_back(0xF7);
+    REQUIRE(msg.size() == 30);
+    r.sysex(msg);
+    settle(r);
+    CHECK(r.st().edit == before);
+    CHECK_FALSE(r.st().manual);
+    CHECK(r.core().led().message == LedMessage::None);
+    // the stream recovers: the next message loads
+    r.sysex(dumpMsg(0x31, 0, 0, p));
+    settle(r);
+    CHECK(r.st().edit.v[B_VCF_FREQ] == 21);
   }
   SECTION("running-status notes all play") {
-    for (Mode m : {Mode::J60, Mode::J106}) {
-      Rig r(48000.0, m);
-      r.toBoundary();
-      const uint8_t on[] = {0x90, 60, 100, 64, 100, 0xF8, 67, 100};
-      r.inst->midi(on, 3, 0);
-      r.inst->midi(on + 3, 2, 0);  // running status across calls
-      r.inst->midi(on + 5, 3, 0);  // a realtime byte does not cancel running status
-      settle(r);
-      CHECK(heldNotes(r) == std::vector<int>{60, 64, 67});
-      const uint8_t off[] = {0x80, 60, 0, 64, 0, 67, 0};
-      for (uint8_t b : off) r.inst->midi(&b, 1, 0);
-      settle(r);
-      CHECK(countHeld(r) == 0);
-      const uint8_t on0[] = {0x90, 70, 1, 72, 1, 72, 0};  // velocity 0 = note off, also in running status
-      r.inst->midi(on0, 7, 0);
-      settle(r);
-      CHECK(heldNotes(r) == std::vector<int>{70});
-    }
+    Rig r(48000.0);
+    r.toBoundary();
+    const uint8_t on[] = {0x90, 60, 100, 64, 100, 0xF8, 67, 100};
+    r.inst->midi(on, 3, 0);
+    r.inst->midi(on + 3, 2, 0);  // running status across calls
+    r.inst->midi(on + 5, 3, 0);  // a realtime byte does not cancel running status
+    settle(r);
+    CHECK(heldNotes(r) == std::vector<int>{60, 64, 67});
+    const uint8_t off[] = {0x80, 60, 0, 64, 0, 67, 0};
+    for (uint8_t b : off) r.inst->midi(&b, 1, 0);
+    settle(r);
+    CHECK(countHeld(r) == 0);
+    const uint8_t on0[] = {0x90, 70, 1, 72, 1, 72, 0};  // velocity 0 = note off, also in running status
+    r.inst->midi(on0, 7, 0);
+    settle(r);
+    CHECK(heldNotes(r) == std::vector<int>{70});
   }
 }
 
 TEST_CASE("AC-M1.5 a vanished MIDI input releases only its own notes (R-M1)", "[midi]") {
-  vjn6::test::Rig r(48000.0, vjn6::Mode::J60, 2);
+  vjn6::test::Rig r(48000.0, 2);
   r.testPatch();
   r.toBoundary();
   vjn6::Command a;

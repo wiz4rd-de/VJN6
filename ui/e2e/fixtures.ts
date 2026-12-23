@@ -2,14 +2,13 @@
 // its scripts run, and is opened with `?test`, which exposes window.__vjn6Test (the latest core state
 // and the AnalyserNode tap). Actions go through the real UI; the hook is only read.
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { installMidiDouble, MIDI_IN_ID, MIDI_OUT_ID, type MidiDoubleApi, type MidiMode } from './midi-double';
+import { installMidiDouble, MIDI_IN_ID, type MidiDoubleApi, type MidiMode } from './midi-double';
 
 export { expect };
 
 /** The parts of the `state` message (docs/BRIDGE.md) the tests read. */
 export interface CoreState {
   seq: number;
-  mode: number;
   edit: number[];
   name: string;
   stored: number[];
@@ -17,16 +16,13 @@ export interface CoreState {
   manual: boolean;
   slot: number;
   pendingBank: number;
-  pendingGroup: number;
   perf: number[];
   settings: number[];
   led: { text: string; dp: boolean; blink: boolean; message: number };
   lit: number[];
   blinking: number[];
   writeArmed: boolean;
-  ktArmed: boolean;
   lfoTrig: boolean;
-  push: boolean;
   lever: number;
 }
 
@@ -38,7 +34,7 @@ export interface BankEntry {
 interface TestHook {
   state(): CoreState | null;
   bank(): BankEntry[];
-  env(): { midiAvailable: boolean; sysexPermitted: boolean; midiOutAvailable: boolean };
+  env(): { midiAvailable: boolean; sysexPermitted: boolean };
   started(): boolean;
   rmsDb(): number | null;
   keyboard(): { base: number; velocity: number; play: boolean };
@@ -105,7 +101,7 @@ export const P = {
 } as const;
 
 /** §4.4 settings held in the core state. */
-export const S = { MODE: 0, CHORUS_NOISE: 1, VARIATION: 2, VELOCITY: 3, MONO: 4, OVERSAMPLE: 5, KBD_PLAY: 6, ZOOM: 7 } as const;
+export const S = { CHORUS_NOISE: 1, VARIATION: 2, VELOCITY: 3, MONO: 4, OVERSAMPLE: 5, KBD_PLAY: 6, ZOOM: 7 } as const;
 
 /** "Silent" for the analyser checks: −60 dBFS is AC-B2's sounding threshold. */
 export const SOUND_DB = -60;
@@ -113,7 +109,7 @@ export const SOUND_DB = -60;
 export const test = base.extend<{ midiMode: MidiMode }>({
   midiMode: ['grant', { option: true }],
   page: async ({ page, midiMode }, use) => {
-    await page.addInitScript(installMidiDouble, { mode: midiMode, inId: MIDI_IN_ID, outId: MIDI_OUT_ID });
+    await page.addInitScript(installMidiDouble, { mode: midiMode, inId: MIDI_IN_ID });
     await use(page);
   },
 });
@@ -208,7 +204,6 @@ export function ctl(page: Page, id: string): Locator {
 export function midi(page: Page) {
   return {
     inject: (bytes: number[]) => page.evaluate((b) => window.__midiDouble!.inject(b), bytes),
-    sent: () => page.evaluate(() => window.__midiDouble!.sent()),
     requests: () => page.evaluate(() => window.__midiDouble!.requests()),
     waitListening: () => page.waitForFunction(() => window.__midiDouble?.listening() === true),
   };
@@ -250,15 +245,6 @@ export async function setChorusNoiseOff(page: Page): Promise<void> {
   await dlg.getByTestId('set-chorus-noise-0').click();
   await waitForState(page, (s) => s.settings[S.CHORUS_NOISE] === 0);
   await closeOverlay(page);
-}
-
-/** Switches the engine mode through the Settings overlay (§5.6, F-12) and closes it. */
-export async function setMode(page: Page, mode: '60' | '106'): Promise<void> {
-  await openSettings(page);
-  await page.getByTestId(`set-mode-${mode}`).click();
-  await waitForState(page, (s) => s.mode === (mode === '106' ? 1 : 0));
-  await closeOverlay(page);
-  await expect(page.getByTestId('panel')).toHaveAttribute('data-mode', mode);
 }
 
 /** Memory protect through the Settings overlay (F-6). */

@@ -14,7 +14,7 @@
 
 namespace vjn6::test {
 
-// Renders long enough to pass at least one control boundary in either mode (106 tick: 4.2 ms).
+// Renders long enough to pass at least one control boundary.
 inline void settle(Rig& r, long n = 512) { r.skip(n); }
 
 // Posts a command through the queue (as the UI does) and renders past the next control boundary.
@@ -30,16 +30,10 @@ inline Command cmdOf(CommandType t, Source s = Source::Panel) {
   return c;
 }
 
-// Lever command. push: -1 = no push information, 0 = released, 1 = held.
-inline Command leverCmd(double v, bool drag, int push = -1, Source s = Source::Panel) {
+inline Command leverCmd(double v, bool drag, Source s = Source::Panel) {
   Command c = cmdOf(CommandType::Lever, s);
   c.f = static_cast<float>(v);
-  c.flags = static_cast<uint8_t>((drag ? 1 : 0) | (push >= 0 ? 4 : 0) | (push == 1 ? 2 : 0));
-  return c;
-}
-inline Command pushCmd(bool on) {
-  Command c = cmdOf(CommandType::Push, Source::Keyboard);
-  c.b = on ? 1 : 0;
+  c.flags = drag ? 1 : 0;
   return c;
 }
 inline Command pedalCmd(bool down) {
@@ -120,13 +114,6 @@ inline int countEvents(const std::vector<Event>& ev, EventType t) {
   for (const Event& e : ev) n += e.type == t ? 1 : 0;
   return n;
 }
-inline std::vector<std::vector<uint8_t>> midiOutOf(const std::vector<Event>& ev) {
-  std::vector<std::vector<uint8_t>> v;
-  for (const Event& e : ev)
-    if (e.type == EventType::MidiOut) v.emplace_back(e.data, e.data + e.len);
-  return v;
-}
-
 // A memory-protect-off rig in the given mode (file and import criteria run with protect off, §13.3).
 inline void protectOff(Rig& r) { r.apply(Command::setPerf(P_PROTECT, 0, Source::Overlay)); }
 
@@ -170,7 +157,6 @@ inline const Slot* useV31BankLayout(Rig& r) {
   s.editName = v31.bank[0].name;
   s.edited = s.manual = false;
   s.currentSlot = s.pendingBank = 1;
-  s.pendingGroup = 0;
   Command c = cmdOf(CommandType::LoadState, Source::System);
   c.i = idx;
   r.apply(c);

@@ -3,8 +3,8 @@
 Shared by make_protocol.py (writes the Standard MIDI File and the results templates) and analyze.py
 (cuts recordings into steps and measures them), so both always agree on the schedule.
 
-Protocol (§15.4): in 106 mode, send the F0 41 31 patch named, play the notes named, record the line
-output at 96 kHz / 24-bit, run analyze.py; in 60 mode the same with the panel set by hand. Each §15.4
+Protocol (§15.4): "106" measures a Juno-106 (VJN6 has no 106 mode), "60" a Juno-60 or VJN6. For 106, send the F0 41 31 patch named, play the notes named, record the line
+output at 96 kHz / 24-bit, run analyze.py; for 60 the same with the panel set by hand. Each §15.4
 row that can be measured from a recording is one track; the tracks follow each other in time, so
 playing the whole file runs the whole protocol. Every track starts with a short sync click that
 analyze.py uses to align a recording with the schedule.

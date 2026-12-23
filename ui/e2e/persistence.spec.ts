@@ -10,7 +10,6 @@ import {
   openAndStart,
   waitForApp,
   P,
-  setMode,
   setProtect,
   startApp,
   state,
@@ -18,13 +17,13 @@ import {
   waitForState,
 } from './fixtures';
 
-/** Everything the panel displays: every control's value and LED, the LED display and the mode badge. */
+/** Everything the panel displays: every control's value and LED, and the LED display. */
 async function displayed(page: Page): Promise<Record<string, string | null>> {
   return page.evaluate(() => {
     const out: Record<string, string | null> = {};
     for (const el of document.querySelectorAll('[data-testid^="ctl-"]')) {
       const id = el.getAttribute('data-testid')!;
-      for (const a of ['data-value', 'data-lit', 'data-blinking', 'data-push', 'aria-valuetext', 'aria-pressed']) {
+      for (const a of ['data-value', 'data-lit', 'data-blinking', 'aria-valuetext', 'aria-pressed']) {
         if (el.hasAttribute(a)) out[`${id} ${a}`] = el.getAttribute(a);
       }
       if (id.includes('-pos-')) out[`${id} class`] = el.getAttribute('class');
@@ -33,8 +32,6 @@ async function displayed(page: Page): Promise<Record<string, string | null>> {
     for (const a of ['data-text', 'data-raw-text', 'data-dp', 'data-blink', 'data-message', 'data-slot-tooltip']) {
       out[`led ${a}`] = led.getAttribute(a);
     }
-    out['mode-badge'] = document.querySelector('[data-testid="mode-badge"]')!.textContent;
-    out['panel mode'] = document.querySelector('[data-testid="panel"]')!.getAttribute('data-mode');
     return out;
   });
 }
@@ -50,47 +47,41 @@ test('AC-S3.2 a non-default state: after a page reload every displayed value, th
   page,
 }) => {
   await openAndStart(page);
-  await setMode(page, '106');
-  // slot B34 (= 84), then edits: EDITED with decimal points
-  await ctl(page, 'group-b').click();
+  // slot 34 (= 20), then edits: EDITED with decimal points
   await ctl(page, 'bank-3').click();
   await ctl(page, 'patch-4').click();
-  await waitForState(page, (s) => s.slot === 84 && !s.edited);
+  await waitForState(page, (s) => s.slot === 20 && !s.edited);
   await typeInto(page, 'vcf-freq', '6.3');
   await typeInto(page, 'vcf-res', '2.5');
   await typeInto(page, 'env-a', '1');
-  await typeInto(page, 'hpf', '3');
+  await ctl(page, 'hpf-pos-4').click(); // the bass boost
   await ctl(page, 'pwm-mode-pos-1').click();
   await ctl(page, 'vca-mode-pos-1').click();
   // buttons with LEDs, knobs and performance settings
-  await ctl(page, 'range-4').click();
+  const pulse = (await state(page)).edit[F.PULSE];
   await ctl(page, 'pulse').click();
   await ctl(page, 'chorus-ii').click();
   await ctl(page, 'portamento').click();
-  await ctl(page, 'poly-2').click();
+  await ctl(page, 'hold').click();
   await typeInto(page, 'tune', '10');
   await typeInto(page, 'porta-time', '7');
   await typeInto(page, 'bend-dco', '3');
-  // key transpose +4: arm, then E (computer key D) sets it; the KEY TRANSPOSE LED stays lit
-  await ctl(page, 'key-transpose').click();
-  await waitForState(page, (s) => s.ktArmed);
   await page.mouse.move(1, 1);
-  await page.keyboard.press('KeyD');
   const before = await waitForState(
     page,
     (s) =>
-      s.perf[P.KEY_TRANSPOSE] === 4 &&
-      !s.ktArmed &&
       s.edited &&
       s.edit[F.CHORUS] === 2 &&
-      s.perf[P.KEY_MODE] === 1 &&
+      s.edit[F.HPF] === 4 &&
+      s.edit[F.PULSE] === 1 - pulse &&
+      s.perf[P.HOLD] === 1 &&
+      s.perf[P.PORTA_ON] === 1 &&
       s.perf[P.TUNE] === 77,
   );
-  expect(before.slot).toBe(84);
+  expect(before.slot).toBe(20);
   await expect(page.getByTestId('led')).toHaveAttribute('data-text', '34');
   await expect(page.getByTestId('led')).toHaveAttribute('data-dp', 'true');
-  await expect(ctl(page, 'key-transpose')).toHaveAttribute('data-lit', 'true');
-  await expect(ctl(page, 'group-b')).toHaveAttribute('data-lit', 'true');
+  await expect(ctl(page, 'portamento')).toHaveAttribute('data-lit', 'true');
 
   await page.waitForTimeout(1600); // the save runs 1 s after the last change (F-13)
   const shown = await displayed(page);
@@ -101,7 +92,7 @@ test('AC-S3.2 a non-default state: after a page reload every displayed value, th
   await startApp(page);
   await expect.poll(() => displayed(page)).toEqual(shown);
   const after = await state(page);
-  for (const k of ['mode', 'edit', 'name', 'stored', 'edited', 'manual', 'slot', 'pendingBank', 'pendingGroup', 'lit'] as const) {
+  for (const k of ['edit', 'name', 'stored', 'edited', 'manual', 'slot', 'pendingBank', 'lit'] as const) {
     expect(after[k], k).toEqual(before[k]);
   }
   expect(after.perf.slice(0, 16)).toEqual(before.perf.slice(0, 16));

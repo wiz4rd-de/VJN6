@@ -14,7 +14,7 @@ std::vector<uint8_t> bytesOf(const std::string& s) { return std::vector<uint8_t>
 std::string strOf(const std::vector<uint8_t>& b) { return std::string(b.begin(), b.end()); }
 
 struct BRig {
-  explicit BRig(Mode m = Mode::J60, bool protect = false) : r(48000.0, m), bridge(*r.inst) {
+  explicit BRig(bool protect = false) : r(48000.0), bridge(*r.inst) {
     if (!protect) protectOff(r);
     r.toBoundary();
     r.skip(64);
@@ -70,6 +70,7 @@ Patch syxPatch(int seed) {
   p.v[W_SUB] = 1;
   if (p.v[W_CHORUS] == 3) p.v[W_CHORUS] = 1;
   if (p.v[W_PWM_SRC] == 2) p.v[W_PWM_SRC] = 1;
+  if (p.v[W_HPF] == kHpfBassBoost) p.v[W_HPF] = 0;  // the 106's position 0 is the boost
   return p;
 }
 std::string allInitBankJson() {
@@ -88,22 +89,20 @@ std::vector<uint8_t> concat(const std::vector<std::vector<uint8_t>>& msgs) {
 }  // namespace
 
 TEST_CASE("AC-F10.1 load .vjn6: edit buffer with its name, Manual, CLEAN, notice", "[files]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    BRig b(m);
-    b.ui1(R"({"t":"press","b":"patch","i":4})");
-    b.ui1(R"({"t":"field","f":6,"v":99})");
-    const Patch stored = b.st().stored;
-    const Patch p = somePatch(3);
-    b.load("BRASS 1.vjn6", files::patchJson(p, makeName("BRASS 1")));
-    CHECK(b.notice("loaded", "BRASS 1.vjn6"));
-    CHECK(b.st().edit == p);
-    CHECK(std::string(b.st().editName.s) == "BRASS 1");
-    CHECK(b.st().manual);
-    CHECK_FALSE(b.st().edited);
-    CHECK(b.st().currentSlot == 4);
-    CHECK(b.st().stored == stored);
-    CHECK(ledText(b.r) == "--");
-  }
+  BRig b;
+  b.ui1(R"({"t":"press","b":"patch","i":4})");
+  b.ui1(R"({"t":"field","f":6,"v":99})");
+  const Patch stored = b.st().stored;
+  const Patch p = somePatch(3);
+  b.load("BRASS 1.vjn6", files::patchJson(p, makeName("BRASS 1")));
+  CHECK(b.notice("loaded", "BRASS 1.vjn6"));
+  CHECK(b.st().edit == p);
+  CHECK(std::string(b.st().editName.s) == "BRASS 1");
+  CHECK(b.st().manual);
+  CHECK_FALSE(b.st().edited);
+  CHECK(b.st().currentSlot == 4);
+  CHECK(b.st().stored == stored);
+  CHECK(ledText(b.r) == "--");
 }
 
 TEST_CASE("AC-F10.1 load .vjn6bank protected / not protected", "[files]") {
@@ -114,7 +113,7 @@ TEST_CASE("AC-F10.1 load .vjn6bank protected / not protected", "[files]") {
   }
   const std::string text = files::bankJson(bank);
   SECTION("protected: Pr, nothing written") {
-    BRig b(Mode::J60, true);
+    BRig b(true);
     const Slot first = b.st().bank[1];
     b.load("mine.vjn6bank", text);
     CHECK(b.notice("protected"));
@@ -123,7 +122,7 @@ TEST_CASE("AC-F10.1 load .vjn6bank protected / not protected", "[files]") {
     CHECK(b.st().bank[1].name == first.name);
   }
   SECTION("not protected: all 128 slots and names replaced; edit buffer, stored, slot and flags unchanged") {
-    BRig b(Mode::J106);
+    BRig b;
     b.ui1(R"({"t":"press","b":"patch","i":3})");
     b.ui1(R"({"t":"field","f":0,"v":5})");
     const Patch edit = b.st().edit, stored = b.st().stored;
@@ -144,25 +143,23 @@ TEST_CASE("AC-F10.1 load .vjn6bank protected / not protected", "[files]") {
 }
 
 TEST_CASE("AC-F10.1 a one-message .syx loads the edit buffer named after the file stem", "[files]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    BRig b(m);
-    const Patch p = syxPatch(9);
-    b.load("My Synth Patch.SYX", dumpMsg(0x30, 0, 77, p));  // a 30 message too: never a slot
-    CHECK(b.notice("loaded"));
-    CHECK(b.st().edit == p);
-    CHECK(std::string(b.st().editName.s) == "My Synth Pat");
-    CHECK(b.st().manual);
-    CHECK_FALSE(b.st().edited);
-    CHECK(b.st().currentSlot == 1);
-    CHECK(b.st().bank[77].patch == initPatch());
-  }
+  BRig b;
+  const Patch p = syxPatch(9);
+  b.load("My Synth Patch.SYX", dumpMsg(0x30, 0, 77, p));  // a 30 message too: never a slot
+  CHECK(b.notice("loaded"));
+  CHECK(b.st().edit == p);
+  CHECK(std::string(b.st().editName.s) == "My Synth Pat");
+  CHECK(b.st().manual);
+  CHECK_FALSE(b.st().edited);
+  CHECK(b.st().currentSlot == 1);
+  CHECK(b.st().bank[77].patch == initPatch());
 }
 
 TEST_CASE("AC-F10.1 rename a row to e-acute + emoji + abcdefghijklm, protected / not", "[files]") {
   const char* precomposed = "\xC3\xA9\xF0\x9F\x98\x80" "abcdefghijklm";
   const char* decomposed = "e\xCC\x81\xF0\x9F\x98\x80" "abcdefghijklm";  // NFC composes e + U+0301 first
   SECTION("protected: Pr, unchanged") {
-    BRig b(Mode::J60, true);
+    BRig b(true);
     useV31BankLayout(b.r);
     b.ui1(std::string(R"({"t":"rename","slot":5,"name":")") + precomposed + "\"}");
     CHECK(b.notice("protected"));
@@ -170,7 +167,7 @@ TEST_CASE("AC-F10.1 rename a row to e-acute + emoji + abcdefghijklm, protected /
     CHECK(std::string(b.st().bank[4].name.s) == "BASS");
   }
   SECTION("not protected: ??abcdefghij") {
-    BRig b(Mode::J60);
+    BRig b;
     useV31BankLayout(b.r);
     b.ui1(std::string(R"({"t":"rename","slot":5,"name":")") + precomposed + "\"}");
     CHECK(std::string(b.st().bank[4].name.s) == "??abcdefghij");
@@ -191,7 +188,7 @@ TEST_CASE("AC-F10.1 rename a row to e-acute + emoji + abcdefghijklm, protected /
 }
 
 TEST_CASE("AC-F10.1 row drop 2 -> 9 and a row onto the edit buffer", "[files]") {
-  BRig b(Mode::J106);
+  BRig b;
   useV31BankLayout(b.r);
   b.ui1(R"({"t":"selectSlot","slot":9})");
   b.ui1(R"({"t":"field","f":5,"v":3})");
@@ -219,7 +216,7 @@ TEST_CASE("AC-F10.1 row drop 2 -> 9 and a row onto the edit buffer", "[files]") 
 }
 
 TEST_CASE("AC-F10.1 exports in both formats; a .wav is rejected with Er", "[files]") {
-  BRig b(Mode::J60);
+  BRig b;
   useV31BankLayout(b.r);
   b.ui1(R"({"t":"press","b":"patch","i":3})");
   std::string name;
@@ -262,7 +259,7 @@ TEST_CASE("AC-D3.1 .vjn6bank import then export is byte-identical; other writers
     bank[i].patch = somePatch(i);
     bank[i].name = makeName(names[i % 6]);
   }
-  BRig b(Mode::J60);
+  BRig b;
   b.load("first.vjn6bank", files::bankJson(bank));
   REQUIRE(b.notice("bankLoaded"));
   std::string name;
@@ -273,7 +270,7 @@ TEST_CASE("AC-D3.1 .vjn6bank import then export is byte-identical; other writers
   CHECK(text.find('\r') == std::string::npos);
   CHECK(text.substr(text.size() - 6) == "  ]\n}\n");
   // import into a fresh instrument, export again
-  BRig c(Mode::J106);
+  BRig c;
   c.load("VJN6 bank.vjn6bank", a);
   REQUIRE(c.notice("bankLoaded"));
   CHECK(c.exportData("bankJson", name) == a);
@@ -291,7 +288,7 @@ TEST_CASE("AC-D3.1 .vjn6bank import then export is byte-identical; other writers
              sl + R"(],"name":"caf\u00e9 n)" + std::to_string(i) + R"(  ","comment":"hi"})";
   }
   other += R"(],"tool":"other","vjn6":1})";
-  BRig d(Mode::J60);
+  BRig d;
   d.load("other.vjn6bank", other);
   REQUIRE(d.notice("bankLoaded"));
   for (int i = 0; i < kNumSlots; ++i) {
@@ -308,7 +305,7 @@ TEST_CASE("AC-D3.1 .vjn6bank import then export is byte-identical; other writers
 
 TEST_CASE("AC-D3.1 a canonical .syx bank into an all-INIT bank exports byte-identically; others are normalised",
           "[files]") {
-  BRig b(Mode::J106);
+  BRig b;
   b.load("init.vjn6bank", allInitBankJson());
   REQUIRE(b.notice("bankLoaded"));
   std::vector<std::vector<uint8_t>> msgs;
@@ -322,7 +319,7 @@ TEST_CASE("AC-D3.1 a canonical .syx bank into an all-INIT bank exports byte-iden
   CHECK(std::string(b.st().bank[127].name.s) == "B88");
 
   // a synthetic bank with non-canonical bits on channel 6 (n = 5)
-  BRig c(Mode::J60);
+  BRig c;
   c.load("init.vjn6bank", allInitBankJson());
   const uint8_t d[16] = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 0, 1, 2, 3};
   // sw1: range bits 0+1 (several -> 8'), chorus off with bit 6 set; sw2: bits 5-6 set, HPF bits 3
@@ -343,7 +340,7 @@ TEST_CASE("AC-D3.1 a canonical .syx bank into an all-INIT bank exports byte-iden
 
 TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
   SECTION("0 bytes, 1 MiB + 1, only 32 messages, a .wav: Er") {
-    BRig b(Mode::J60);
+    BRig b;
     const Patch before = b.st().edit;
     b.load("empty.syx", std::vector<uint8_t>());
     CHECK(b.notice("malformed", "empty.syx"));
@@ -364,7 +361,7 @@ TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
     CHECK(b.st().edit == before);
   }
   SECTION("junk + one patch: edit buffer, Manual; its 32 messages are applied after (EDITED)") {
-    BRig b(Mode::J106);
+    BRig b;
     const Patch p = syxPatch(5);
     std::vector<uint8_t> f = {0x00, 0x13, 0xF0, 0x43, 0x10, 0xF7, 0x99, 0xF0, 0x41, 0x30, 0x00};  // junk, foreign SysEx
     const auto msg = dumpMsg(0x31, 0, 0, p);
@@ -382,7 +379,7 @@ TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
     CHECK(b.st().currentSlot == 1);
   }
   SECTION("128 30-messages (pp 0-127) + 3 more: 128 written, 3 dropped") {
-    BRig b(Mode::J60);
+    BRig b;
     b.ui1(R"({"t":"press","b":"patch","i":2})");
     const Patch edit = b.st().edit;
     std::vector<std::vector<uint8_t>> msgs;
@@ -401,7 +398,7 @@ TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
     CHECK_FALSE(b.st().manual);
   }
   SECTION("131 31-messages into an all-INIT bank: 128 written as MANUAL 1..128, 3 dropped") {
-    BRig b(Mode::J60);
+    BRig b;
     b.load("init.vjn6bank", allInitBankJson());
     std::vector<std::vector<uint8_t>> msgs;
     for (int i = 0; i < 131; ++i) msgs.push_back(dumpMsg(0x31, 0, 0, syxPatch(i)));
@@ -413,7 +410,7 @@ TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
     }
   }
   SECTION("31 messages go to free slots only; a repeated 30 target goes to the next free slot") {
-    BRig b(Mode::J60);
+    BRig b;
     useV31BankLayout(b.r);  // slots 2-9 are not free
     const auto f = concat({dumpMsg(0x31, 0, 0, syxPatch(1)), dumpMsg(0x30, 0, 0, syxPatch(2)), dumpMsg(0x30, 0, 0, syxPatch(3)),
                            dumpMsg(0x31, 0, 0, syxPatch(4))});
@@ -432,7 +429,7 @@ TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
     CHECK(std::string(b.st().bank[1].name.s) == "BRASS");
   }
   SECTION("protect on with a bank: Pr, nothing written, 32 messages not applied") {
-    BRig b(Mode::J60, true);
+    BRig b(true);
     const Slot before = b.st().bank[0];
     const Patch edit = b.st().edit;
     std::vector<std::vector<uint8_t>> msgs;
@@ -448,7 +445,7 @@ TEST_CASE("AC-D4.1 .syx and file import edge cases", "[files]") {
 }
 
 TEST_CASE("AC-D4.2 export file names and malformed .vjn6 files", "[files]") {
-  BRig b(Mode::J60);
+  BRig b;
   const Patch p = somePatch(4);
   struct NameCase {
     const char* name;

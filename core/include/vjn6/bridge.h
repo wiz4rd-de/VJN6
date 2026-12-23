@@ -17,7 +17,7 @@ class Bridge {
   explicit Bridge(Instrument& inst);
 
   // One message from the UI. Returns false if its "t" is not a core message (the host handles it:
-  // e.g. "openFile", "openDevices", "midiOutput", "gesture" on desktop). Replies go to out.
+  // e.g. "openFile", "openDevices", "gesture" on desktop). Replies go to out.
   bool handleUiMessage(const std::string& json, std::vector<std::string>& out);
 
   // Parses a file and posts it to the core; on failure shows Er and appends the notice.
@@ -28,13 +28,11 @@ class Bridge {
   bool exportData(const std::string& what, std::string& fileName, std::vector<uint8_t>& bytes);
 
   // Drains core events (calling onEvent for each) and appends UI messages: "state" when the
-  // snapshot changed (with the bank when it changed or after "ready"), "notice", and "midiOut" if
-  // forwardMidiOut is set. Call at up to 60 Hz.
+  // snapshot changed (with the bank when it changed or after "ready") and "notice". Call at up to 60 Hz.
   void poll(std::vector<std::string>& out);
   void requestFullState() { full_ = true; }
 
   std::function<void(const Event&)> onEvent;
-  bool forwardMidiOut = false;
 
   // helpers
   static std::string base64(const uint8_t* data, std::size_t len);

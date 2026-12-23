@@ -66,8 +66,8 @@ TEST_CASE("AC-PL3 state saved during playback restores into a new instance; rend
   constexpr double kFs = 48000.0;
   auto a = makeProcessor(false, kFs, kBlock);
   TestHost ha(*a, kBlock);
-  // a non-default state: 106 mode, slot 4, an edit (EDITED), a performance setting
-  a->handleUiMessage(R"({"t":"setting","s":0,"v":1})");
+  // a non-default state: slot 4, an edit (EDITED), a performance setting
+  a->handleUiMessage(R"({"t":"setting","s":2,"v":30})");
   a->handleUiMessage(R"({"t":"selectSlot","slot":4})");
   a->handleUiMessage(R"({"t":"field","f":5,"v":33})");
   a->handleUiMessage(R"({"t":"perf","p":13,"v":-5})");

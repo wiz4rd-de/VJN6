@@ -1,6 +1,5 @@
 // The VJN6 sound engine: six voices (DCO -> DC block -> HPF -> VCF -> VCA) at 2x/4x oversampling,
-// half-band decimation, chorus and output stage, driven by the 60 (analog) or 106 (firmware)
-// control path. Owned and called only by the audio thread (via Core).
+// half-band decimation, chorus and output stage, driven by the Juno-60's analog control path. Owned and called only by the audio thread (via Core).
 #pragma once
 
 #include <cstdint>
@@ -20,7 +19,7 @@ struct Voice {
   int note = 60;           // incoming note (before transpose)
   bool held = false;       // gate on
   bool active = false;     // not free
-  bool hasPitch = false;   // has played since start / prepare / key-mode change / mode switch
+  bool hasPitch = false;   // has played since start / prepare
   uint64_t onOrder = 0;
   double velGain = 1.0;
   // variation draws u in [-1, 1) (R-E12), scaled by the setting when used
@@ -29,30 +28,28 @@ struct Voice {
   int stage = 0;           // 0 idle, 1 attack, 2 decay, 3 release
   double env = 0.0;
   double gate = 0.0;       // GATE ramp
-  double cA = 0, cD = 0, cR = 0;              // 60: per-sample coefficients
-  double incA106 = 0, mD106 = 0, mR106 = 0;   // 106: per-tick attack increment and multipliers
-  // 106 held values and RC-smoothed CVs
-  double envRc = 0, lfcRc = 0, pwmRc = 0;
-  double lfcTarget = 0, pwmTarget = 0;
-  int W = 0;
+  double cA = 0, cD = 0, cR = 0;  // per-sample coefficients
   // DCO
   double phase = 0.0;
-  double inc = 0.0;        // phase increment (106: current cycle)
-  double incNext = 0.0;    // 106: increment loaded at the next counter reload
-  int divisor = 0;
+  double inc = 0.0;        // phase increment
   double sub = 1.0;
   bool pulseHigh = true;
   double ring[BlepTable::kRing] = {};
   uint32_t ringPos = 0;
-  double baseInc60 = 0.0;  // 60: increment without the shared clock multiplier
+  double baseInc60 = 0.0;  // increment without the shared clock multiplier
   // filters
   OnePole dc, hp1, hp2;
   Vcf vcf;
-  double cutCur = 0.0, cutDelta = 0.0;  // 60: interpolated log2 cutoff without the envelope
+  double cutCur = 0.0, cutDelta = 0.0;  // interpolated log2 cutoff without the envelope
   double lastLf = -1e300, lastG = 0.0, lastFc = 0.0;  // cutoff coefficient cache (same lf -> same g)
-  // portamento (106), in semitones relative to the note
+  // portamento, in semitones relative to the note; one step per control step
   double porta = 0.0, portaStep = 0.0;
   int portaTicks = 0;
+  void stepPorta() {
+    if (portaTicks <= 0) return;
+    porta += portaStep;
+    if (--portaTicks == 0) porta = 0.0;
+  }
   // test forcing (§9.4)
   bool forceEnv = false;
   double forcedEnv = 0.0;
@@ -69,8 +66,7 @@ struct EngineHooks {
   double* capHpfIn = nullptr;
   double* capVcfIn = nullptr;
   double* capVcfOut = nullptr;
-  double* capEnv = nullptr;           // oversampled: envelope before RC
-  double* capEnvRc = nullptr;         // oversampled: envelope after RC (106) / same (60)
+  double* capEnv = nullptr;           // oversampled: envelope
   double* capInc = nullptr;           // oversampled: phase increment
   double* capPhase = nullptr;         // oversampled: phase
   double* capCut = nullptr;           // oversampled: effective cutoff c_cal*fc in Hz
@@ -96,14 +92,13 @@ class Engine {
   void setOversample(int os);  // acts like prepare (voices stop), allocation-free
   int latencySamples() const { return latency_; }
   static int latencyFor(int os);
-  Mode mode() const { return mode_; }
 
   // ---- timeline (absolute host-sample counter) ----
   int64_t now() const { return pos_; }
   int64_t nextBoundary() const { return nextBoundary_; }
   int64_t nextArpEvent() const;
   bool atBoundary() const { return pos_ == nextBoundary_; }
-  void controlStep();          // at a control boundary: LFO, pitch, cutoff, 106 tick, delay gain
+  void controlStep();          // at a control boundary: LFO, pitch, cutoff, delay gain
   void arpEvent();             // at nextArpEvent()
   void renderSegment(float* L, float* R, int n);
 
@@ -115,10 +110,7 @@ class Engine {
   void releaseSource(uint32_t source);
   void holdChanged(bool on);
   void arpChanged(bool on);
-  void keyModeChanged();
-  void switchMode(Mode m);
   void setLever(double lever) { lever_ = lever; }
-  void setPush(bool on) { push_ = on; }
   void setLfoTrig(bool held);
   void clockTick();            // MIDI F8
   void clockStart();           // MIDI FA
@@ -137,7 +129,6 @@ class Engine {
   double hostRate() const { return fs_; }
   int oversample() const { return os_; }
   int blepDelay() const { return blep_->delay(); }
-  uint64_t tickIndex() const { return tick_; }
   // Test-only: run only the control path (no audio processing at all) for long measurements.
   bool testSkipVoices = false;
   // Test-only: force the LFO triangle value and the delay gain after each control step.
@@ -147,7 +138,7 @@ class Engine {
   template <typename F>
   void visitState(F&& f) {
     for (Voice& vc : v_) {
-      f(vc.env); f(vc.gate); f(vc.envRc); f(vc.lfcRc); f(vc.pwmRc); f(vc.dc.s); f(vc.hp1.s); f(vc.hp2.s);
+      f(vc.env); f(vc.gate); f(vc.dc.s); f(vc.hp1.s); f(vc.hp2.s);
       f(vc.cutCur); f(vc.porta);
       for (int i = 0; i < 4; ++i) { f(vc.vcf.s[i]); f(vc.vcf.tg[i]); f(vc.vcf.v1[i]); f(vc.vcf.v2[i]); }
       f(vc.vcf.y4); f(vc.vcf.tfb);
@@ -168,22 +159,21 @@ class Engine {
   struct KeyEntry {
     uint32_t key = 0;
     int note = 0;
-    int vel = 64;         // note-on velocity (UNISON returns and ARPEGGIO off re-sound with it)
+    int vel = 64;         // note-on velocity (ARPEGGIO off re-sounds with it)
     bool down = false;
     bool pedal = false;   // released while CC64 down
-    bool hold = false;    // in the HOLD set (60)
+    bool hold = false;    // in the HOLD set
     uint64_t order = 0;   // press order
     uint64_t holdOrder = 0;
   };
 
-  // effective patch readings for the active mode (§4.1)
+  // effective patch readings (§4.1)
   int sw(int field) const;
   double byte(int field) const { return patch_->v[field] / 127.0; }
   int perf(int p) const { return perf_->v[p]; }
 
   void resetVoices();
   void computeControl60();
-  void tick106();
   void updateEnvCoefficients(Voice& vc);
   void startNote(Voice& vc, uint32_t key, int note, int vel, bool glide);
   void releaseVoice(Voice& vc);
@@ -195,9 +185,8 @@ class Engine {
   void removeKey(uint32_t key);
   bool keyGate(const KeyEntry& e) const { return e.down || e.pedal || e.hold; }
   void refreshKeyGate(uint32_t key);
-  void unisonUpdate(bool retrigger);
-  // arpeggio (60)
-  bool arpOn() const { return mode_ == Mode::J60 && perf(P_ARP_ON) != 0; }
+  // arpeggio
+  bool arpOn() const { return perf(P_ARP_ON) != 0; }
   void arpRebuild();
   void arpBuildPattern();  // pitch-ordered steps of arpNotes_ over the current RANGE
   void arpStep(int64_t at);
@@ -217,7 +206,6 @@ class Engine {
   double fs_ = 48000.0, fo_ = 96000.0;
   int os_ = 2;
   int latency_ = 34;
-  Mode mode_ = Mode::J60;
   const Patch* patch_ = nullptr;
   const PerfSettings* perf_ = nullptr;
   const SettingsValues* settings_ = nullptr;
@@ -226,8 +214,6 @@ class Engine {
   // timeline
   int64_t pos_ = 0;
   int64_t nextBoundary_ = 0;
-  uint64_t tick_ = 0;           // 106 tick index on the absolute counter
-  int64_t tickNum_ = 0;         // 42 * fs (integer Hz) for exact tick positions
   uint64_t steps_ = 0;          // control boundaries so far (denormal offset sign)
   double dn_ = k::kDenormOffset;
 
@@ -245,19 +231,17 @@ class Engine {
 
   // global modulation
   double lever_ = 0.0;
-  bool push_ = false;
   bool lfoTrig_ = false;
   double lfoPhase60_ = 0.0;
-  uint32_t lfoPhase106_ = 0;
-  double lfoOut_ = 0.0;         // current triangle (106: quantised), not delayed
+  double lfoOut_ = 0.0;         // current triangle, not delayed
   double lfoPrev60_ = 0.0;      // value at the previous boundary (interpolation start)
   double delayGain_ = 0.0;
   int64_t delayStart_ = -1;     // sample position of the delay restart, -1 = inactive (gain 1)
   bool delayActive_ = false;
-  int64_t trigStart_ = -1;      // 60 MANUAL: LFO TRIG press position
-  double multCur_ = 1.0, multVal_ = 1.0, multDelta_ = 0.0;  // 60: shared clock multiplier (interpolated)
-  double lfoPwmVal_ = 0.0, lfoPwmDelta_ = 0.0;                // 60: undelayed LFO for PWM (interpolated)
-  int stepLen_ = 32;            // host samples in the current control step (60)
+  int64_t trigStart_ = -1;      // MANUAL: LFO TRIG press position
+  double multCur_ = 1.0, multVal_ = 1.0, multDelta_ = 0.0;  // shared clock multiplier (interpolated)
+  double lfoPwmVal_ = 0.0, lfoPwmDelta_ = 0.0;                // undelayed LFO for PWM (interpolated)
+  int stepLen_ = 32;            // host samples in the current control step
 
   // derived patch values (recomputed at each boundary)
   double kfb_ = 0.0, gin_ = 1.0;

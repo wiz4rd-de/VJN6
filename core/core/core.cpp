@@ -47,18 +47,13 @@ void Core::prepare(double fs, int maxBlock) {
   latency_.store(engine_.latencySamples(), std::memory_order_relaxed);
   pendHead_ = pendCount_ = 0;
   for (auto& p : parsers_) p.reset();
-  writeArmed_ = ktArmed_ = false;
+  writeArmed_ = false;
   if (msg_ != LedMessage::None) msgEnd_ = static_cast<int64_t>(2.0 * fs_);
   lever_ = 0.0;
   leverDragging_ = false;
-  pushPanel_ = pushKey_ = pushMidi_ = false;
   trigPanel_ = trigKey_ = trigMidi_ = false;
   pedalMidi_ = pedalKey_ = false;
   std::memset(kbdNotes_, 0, sizeof kbdNotes_);
-  for (int i = 0; i < kTxChannels; ++i) {
-    txLast_[i] = INT64_MIN / 4;
-    txPending_[i] = false;
-  }
   dirty_ = true;
   publishSnapshot();
 }
@@ -141,6 +136,8 @@ void Core::hostParam(int index, int value, int sampleOffset) {
     p.cmd = Command::setPerf(index - kNumFields, value, Source::Host);
   } else if (index == kNumFields + kNumHostPerf) {
     p.cmd = Command::setPerf(P_TUNE, value, Source::Host);
+  } else if (index == kNumFields + kNumHostPerf + 1) {
+    p.cmd = Command::hostBassBoost(value != 0);
   } else {
     return;
   }
@@ -172,7 +169,6 @@ void Core::render(float* L, float* R, int n) {
       const int64_t t = engine_.now();
       if (t == engine_.nextBoundary()) {
         applyPendingUpTo(t);
-        flushRateLimited(false);
         if (msg_ != LedMessage::None && t >= msgEnd_) {
           msg_ = LedMessage::None;
           dirty_ = true;
@@ -201,15 +197,10 @@ void Core::render(float* L, float* R, int n) {
 // ------------------------------------------------------------------------------------------------
 // commands
 
-void Core::cancelArming(bool write, bool kt) {
-  if (write && writeArmed_) {
-    writeArmed_ = false;
-    dirty_ = true;
-  }
-  if (kt && ktArmed_) {
-    ktArmed_ = false;
-    dirty_ = true;
-  }
+void Core::cancelArming() {
+  if (!writeArmed_) return;
+  writeArmed_ = false;
+  dirty_ = true;
 }
 
 void Core::handleCommand(const Command& c) {
@@ -219,23 +210,28 @@ void Core::handleCommand(const Command& c) {
     msg_ = LedMessage::None;  // any panel input dismisses a message, then acts (§5.4)
     dirty_ = true;
   }
-  const bool is106 = mode() == Mode::J106;
   switch (c.type) {
     case CommandType::SetField: {
       if (c.a >= kNumFields) return;
-      if (panel) cancelArming(true, true);
-      setField(c.a, c.i, o, panel);
+      if (c.src == Source::Host && c.a == W_HPF) {
+        // s_hpf reads 0 while the boost is on, and s_hpf_boost off leaves positions 0-3 alone (§4.8)
+        const bool boosted = st_.edit.v[W_HPF] == kHpfBassBoost;
+        const bool fromBoostParam = (c.flags & Command::kFromBoostParam) != 0;
+        if (c.i == 0 && boosted != fromBoostParam) return;
+      }
+      if (panel) cancelArming();
+      setField(c.a, c.i, o);
       return;
     }
     case CommandType::SetPerf: {
       if (c.a >= P_COUNT) return;
-      if (panel) cancelArming(true, true);
+      if (panel) cancelArming();
       setPerf(c.a, c.i, o);
       return;
     }
     case CommandType::SetSetting: {
       if (c.a >= S_COUNT) return;
-      if (panel) cancelArming(true, true);
+      if (panel) cancelArming();
       setSetting(c.a, c.i, o);
       return;
     }
@@ -243,56 +239,43 @@ void Core::handleCommand(const Command& c) {
       const Button bt = static_cast<Button>(c.a);
       const int idx = c.b;
       const bool shift = (c.flags & 1) != 0;
-      const bool bankLike = bt == Button::Bank || bt == Button::Group || bt == Button::PatchBtn;
-      if (panel) {
-        if (writeArmed_ && bt != Button::Write && !bankLike) cancelArming(true, false);
-        if (ktArmed_ && bt != Button::KeyTranspose) cancelArming(false, true);
-      }
+      const bool bankLike = bt == Button::Bank || bt == Button::PatchBtn;
+      if (panel && bt != Button::Write && !bankLike) cancelArming();
       const Patch& e = st_.edit;
       auto eff = [&](int f) { return sysex::eff(e, f); };
       switch (bt) {
-        case Button::Range:  // 106 mode only (the Juno-60 has no RANGE control, §5.2)
-          if (is106 && idx <= 2) setField(W_RANGE, idx, o, panel);
-          return;
-        case Button::Pulse: setField(W_PULSE, eff(W_PULSE) ? 0 : 1, o, panel); return;
-        case Button::Saw: setField(W_SAW, eff(W_SAW) ? 0 : 1, o, panel); return;
+        case Button::Pulse: setField(W_PULSE, eff(W_PULSE) ? 0 : 1, o); return;
+        case Button::Saw: setField(W_SAW, eff(W_SAW) ? 0 : 1, o); return;
         case Button::Sub:
-          if (!is106) setField(W_SUB, eff(W_SUB) ? 0 : 1, o, panel);
+          setField(W_SUB, eff(W_SUB) ? 0 : 1, o);
           return;
-        case Button::ChorusOff:  // OFF, I, II are radio buttons in both modes (§5.2)
-          setField(W_CHORUS, 0, o, panel);
+        case Button::ChorusOff:  // OFF, I, II are radio buttons (§5.2)
+          setField(W_CHORUS, 0, o);
           return;
         case Button::ChorusI:
         case Button::ChorusII: {
-          if (!is106 && shift) {
-            // 60 mode: CHORUS I <-> CHORUS II is a combination press giving I+II (R-U4, v3.2 C-6)
+          if (shift) {
+            // CHORUS I <-> CHORUS II is a combination press giving I+II (R-U4, v3.2 C-6)
             const int ch = eff(W_CHORUS);
             const bool partnerLit = bt == Button::ChorusI ? (ch == 2 || ch == 3) : (ch == 1 || ch == 3);
             if (partnerLit) {
-              if (ch != 3) setField(W_CHORUS, 3, o, panel);  // repeating an active combination does nothing
+              if (ch != 3) setField(W_CHORUS, 3, o);  // repeating an active combination does nothing
               return;
             }
           }
-          setField(W_CHORUS, bt == Button::ChorusI ? 1 : 2, o, panel);
+          setField(W_CHORUS, bt == Button::ChorusI ? 1 : 2, o);
           return;
         }
         case Button::Portamento:
-          if (is106) setPerf(P_PORTA_ON, st_.perf.v[P_PORTA_ON] ? 0 : 1, o);
+          setPerf(P_PORTA_ON, st_.perf.v[P_PORTA_ON] ? 0 : 1, o);
           return;
         case Button::Hold:
-          if (!is106) setPerf(P_HOLD, st_.perf.v[P_HOLD] ? 0 : 1, o);
+          setPerf(P_HOLD, st_.perf.v[P_HOLD] ? 0 : 1, o);
           return;
         case Button::ArpOn:
-          if (!is106) setPerf(P_ARP_ON, st_.perf.v[P_ARP_ON] ? 0 : 1, o);
+          setPerf(P_ARP_ON, st_.perf.v[P_ARP_ON] ? 0 : 1, o);
           return;
         case Button::Bank: {
-          if (is106) {
-            if (idx >= 1 && idx <= 8 && st_.pendingBank != idx) {
-              st_.pendingBank = idx;
-              markDirty();
-            }
-            return;
-          }
           if (idx < 1 || idx > 5) return;
           const int pb = st_.pendingBank;
           auto lit = [&](int b) {
@@ -310,23 +293,15 @@ void Core::handleCommand(const Command& c) {
           }
           if (st_.pendingBank != target) {
             st_.pendingBank = target;
-            st_.pendingGroup = 0;
             markDirty();
           }
           return;
         }
-        case Button::Group:
-          if (is106 && idx <= 1 && st_.pendingGroup != idx) {
-            st_.pendingGroup = idx;
-            markDirty();
-          }
-          return;
         case Button::PatchBtn: {
           if (idx < 1 || idx > 8) return;
-          const int target = is106 ? st_.pendingGroup * 64 + (st_.pendingBank - 1) * 8 + idx
-                                   : (clampi(st_.pendingBank, 1, 7) - 1) * 8 + idx;
+          const int target = (st_.pendingBank - 1) * 8 + idx;
           if (writeArmed_) doWrite(target);
-          else selectSlot(target, o, true);
+          else selectSlot(target, o);
           return;
         }
         case Button::Manual: doManual(); return;
@@ -334,26 +309,7 @@ void Core::handleCommand(const Command& c) {
           writeArmed_ = !writeArmed_;
           dirty_ = true;
           return;
-        case Button::Poly1:
-        case Button::Poly2: {
-          if (!is106) return;
-          const int km = st_.perf.v[P_KEY_MODE];
-          const bool lit1 = km == 0 || km == 2, lit2 = km == 1 || km == 2;
-          const bool partnerLit = bt == Button::Poly1 ? lit2 : lit1;
-          if (shift && partnerLit) {
-            if (km != 2) setPerf(P_KEY_MODE, 2, o);
-          } else {
-            setPerf(P_KEY_MODE, bt == Button::Poly1 ? 0 : 1, o);
-          }
-          return;
-        }
-        case Button::KeyTranspose:
-          if (!is106) return;
-          ktArmed_ = !ktArmed_;
-          dirty_ = true;
-          return;
         case Button::LfoTrig:
-          if (is106) return;
           trigPanel_ = true;
           updateLfoTrig();
           return;
@@ -371,34 +327,19 @@ void Core::handleCommand(const Command& c) {
       if (v > 1.0) v = 1.0;
       if (v < -1.0) v = -1.0;
       if (panel) {
-        cancelArming(true, true);
+        cancelArming();
         leverDragging_ = (c.flags & 1) != 0;
-        if (c.flags & 4) {
-          pushPanel_ = is106 && (c.flags & 2) != 0;
-          updatePush();
-        }
       }
       if (v != lever_) {
         lever_ = v;
         engine_.setLever(lever_);
         dirty_ = true;
-        if (is106 && midiFunction() >= 2) {
-          const int bend = static_cast<int>(std::lround(lever_ * 8191.0)) + 8192;
-          const uint8_t m[3] = {static_cast<uint8_t>(0xE0 | ((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15)),
-                                static_cast<uint8_t>(bend & 0x7F), static_cast<uint8_t>((bend >> 7) & 0x7F)};
-          txRateLimited(18, m, 3);
-        }
       }
       return;
     }
-    case CommandType::Push:
-      if (is106) {
-        pushKey_ = c.b != 0;
-        updatePush();
-      } else {
-        trigKey_ = c.b != 0;
-        updateLfoTrig();
-      }
+    case CommandType::TrigKey:
+      trigKey_ = c.b != 0;
+      updateLfoTrig();
       return;
     case CommandType::Note:
       if (c.b > 0) noteOnFrom(kSrcKeyboard, c.a, c.b, true);
@@ -409,11 +350,6 @@ void Core::handleCommand(const Command& c) {
       if (down != pedalKey_) {
         pedalKey_ = down;
         updatePedal();
-        if (canTx()) {
-          const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | ((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15)), 64,
-                                static_cast<uint8_t>(down ? 127 : 0)};
-          tx(m, 3);
-        }
       }
       return;
     }
@@ -426,7 +362,7 @@ void Core::handleCommand(const Command& c) {
     case CommandType::SelectSlot:
       if (c.i >= 1 && c.i <= kNumSlots) {
         if (c.src == Source::Host && c.i == st_.currentSlot) return;  // host restore keeps an EDITED buffer
-        selectSlot(c.i, c.src == Source::Host ? Origin::HostProgram : o, c.src == Source::Overlay || c.src == Source::Panel);
+        selectSlot(c.i, c.src == Source::Host ? Origin::HostProgram : o);
       }
       return;
     case CommandType::Rename: {
@@ -475,9 +411,6 @@ void Core::handleCommand(const Command& c) {
       markDirty();
       return;
     }
-    case CommandType::SendPatch:
-      if (is106 && midiFunction() == 3) txDump(0x31, 0, st_.edit);
-      return;
     case CommandType::LoadBulk:
     case CommandType::LoadState: {
       Bulk* b = bulk(c.i);
@@ -533,7 +466,7 @@ void Core::slotChanged(int slot) {
   dirty_ = true;
 }
 
-bool Core::setField(int f, int v, Origin o, bool transmit) {
+bool Core::setField(int f, int v, Origin o) {
   v = clampi(v, 0, 127);
   if (st_.edit.v[f] == v) return false;  // a write of an unchanged value is not a change
   st_.edit.v[f] = static_cast<uint8_t>(v);
@@ -545,11 +478,8 @@ bool Core::setField(int f, int v, Origin o, bool transmit) {
   e.b = static_cast<uint8_t>(o);
   emit(e);
   markDirty();
-  if (transmit && canTx() && midiFunction() == 3) txParamForField(f);
   return true;
 }
-
-bool Core::externalFieldWrite(int f, int v, Origin o) { return setField(f, v, o, false); }
 
 void Core::setEditPatch(const Patch& p, Origin o) {
   for (int f = 0; f < kNumFields; ++f) {
@@ -587,22 +517,15 @@ bool Core::setPerf(int p, int v, Origin o) {
   emit(e);
   markDirty();
   switch (p) {
-    case P_KEY_MODE:
-      // a 106 setting: no effect in 60 mode (§4.2); entering 106 mode releases everything anyway (F-12)
-      if (mode() == Mode::J106) engine_.keyModeChanged();
-      break;
     case P_HOLD: engine_.holdChanged(v != 0); break;
     case P_ARP_ON: engine_.arpChanged(v != 0); break;
     case P_MIDI_CHANNEL:
     case P_OMNI:
-    case P_MIDI_FUNCTION:
       // acts as CC123 for the notes of the affected sources; clears the HOLD set and arpeggio
       engine_.releaseSource(Engine::kAllMidi);
       pedalMidi_ = false;
-      pushMidi_ = false;
       trigMidi_ = false;
       updatePedal();
-      updatePush();
       updateLfoTrig();
       break;
     default: break;
@@ -620,16 +543,7 @@ bool Core::setSetting(int s, int v, Origin o) {
   const int old = st_.settings.v[s];
   if (old == v) return false;
   st_.settings.v[s] = static_cast<int16_t>(v);
-  if (s == S_MODE) {
-    cancelArming(true, true);  // a mode switch cancels WRITE and key-transpose arming (F-12)
-    engine_.switchMode(v == 1 ? Mode::J106 : Mode::J60);
-    recomputePendingBank();
-    // performance sources specific to one mode are released
-    pushPanel_ = pushKey_ = pushMidi_ = false;
-    trigPanel_ = trigKey_ = trigMidi_ = false;
-    engine_.setPush(false);
-    engine_.setLfoTrig(false);
-  } else if (s == S_OVERSAMPLE) {
+  if (s == S_OVERSAMPLE) {
     engine_.setOversample(v);
     engine_.holdChanged(st_.perf.v[P_HOLD] != 0);
     latency_.store(engine_.latencySamples(), std::memory_order_relaxed);
@@ -648,25 +562,13 @@ bool Core::setSetting(int s, int v, Origin o) {
   return true;
 }
 
-int Core::bankOf(int slot, Mode m) {
-  if (m == Mode::J106) return ((slot - 1) % 64) / 8 + 1;
-  return slot <= 56 ? (slot - 1) / 8 + 1 : 0;
-}
-
 void Core::recomputePendingBank() {
-  const Mode m = mode();
-  const int b = bankOf(st_.currentSlot, m);
-  if (b == 0) {
-    st_.pendingBank = 1;
-    st_.pendingGroup = 0;
-  } else {
-    st_.pendingBank = b;
-    st_.pendingGroup = m == Mode::J106 ? groupOf(st_.currentSlot) : 0;
-  }
+  const int b = bankOf(st_.currentSlot);
+  st_.pendingBank = b == 0 ? 1 : b;
   dirty_ = true;
 }
 
-void Core::selectSlot(int slot, Origin o, bool fromPanelOrManager) {
+void Core::selectSlot(int slot, Origin o) {
   const Slot s = st_.bank[slot - 1];
   setEditPatch(s.patch, o);
   setEditName(s.name);
@@ -680,15 +582,6 @@ void Core::selectSlot(int slot, Origin o, bool fromPanelOrManager) {
   e.i = slot;
   emit(e);
   markDirty();
-  if (fromPanelOrManager && canTx()) {
-    if (midiFunction() == 3) {
-      txDump(0x30, slot - 1, s.patch);
-    } else if (midiFunction() == 2) {
-      const uint8_t m[2] = {static_cast<uint8_t>(0xC0 | ((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15)),
-                            static_cast<uint8_t>(slot - 1)};
-      tx(m, 2);
-    }
-  }
 }
 
 void Core::doWrite(int target) {
@@ -718,13 +611,11 @@ void Core::doManual() {
   st_.manual = true;
   st_.edited = false;
   markDirty();
-  if (canTx() && midiFunction() == 3) txDump(0x31, 0, st_.edit);
 }
 
 void Core::resetToFirstRun(bool withMessage) {
   CoreState fresh;
   firstRunState(fresh, kbdPlayDefault_);
-  const Mode oldMode = mode();
   const int oldOs = st_.settings.v[S_OVERSAMPLE];
   for (int i = 0; i < kNumSlots; ++i) st_.bank[i] = fresh.bank[i];
   setEditPatch(fresh.edit, Origin::Load);
@@ -734,11 +625,9 @@ void Core::resetToFirstRun(bool withMessage) {
   st_.manual = fresh.manual;
   st_.currentSlot = fresh.currentSlot;
   st_.pendingBank = fresh.pendingBank;
-  st_.pendingGroup = fresh.pendingGroup;
   for (int p = 0; p < P_COUNT; ++p) setPerf(p, fresh.perf.v[p], Origin::Load);
   for (int s = 0; s < S_COUNT; ++s)
-    if (s != S_MODE && s != S_OVERSAMPLE) setSetting(s, fresh.settings.v[s], Origin::Load);
-  if (fresh.settings.v[S_MODE] != (oldMode == Mode::J106 ? 1 : 0)) setSetting(S_MODE, fresh.settings.v[S_MODE], Origin::Load);
+    if (s != S_OVERSAMPLE) setSetting(s, fresh.settings.v[s], Origin::Load);
   if (fresh.settings.v[S_OVERSAMPLE] != oldOs) setSetting(S_OVERSAMPLE, fresh.settings.v[S_OVERSAMPLE], Origin::Load);
   ++bankVersion_;
   Event e;
@@ -855,13 +744,9 @@ void Core::applyBulk(Bulk& b) {
       st_.manual = s.manual;
       st_.currentSlot = s.currentSlot;
       st_.pendingBank = s.pendingBank;
-      st_.pendingGroup = s.pendingGroup;
       for (int p = 0; p < P_COUNT; ++p) setPerf(p, s.perf.v[p], Origin::Load);
       if (res == BlobResult::Ok)
         for (int k = 0; k < S_COUNT; ++k) setSetting(k, s.settings.v[k], Origin::Load);
-      // a mode change above recomputes the pending bank; the saved one is part of the state (§4.7)
-      st_.pendingBank = s.pendingBank;
-      st_.pendingGroup = s.pendingGroup;
       engine_.holdChanged(st_.perf.v[P_HOLD] != 0);
       ++bankVersion_;
       Event e;
@@ -881,17 +766,17 @@ void Core::applyBulk(Bulk& b) {
 
 void Core::applyParamMessage(int pp, int vv, Origin o) {
   if (pp < kNumSliders) {
-    externalFieldWrite(pp, vv, o);
+    setField(pp, vv, o);
   } else if (pp == 0x10) {
     Patch p = st_.edit;
     sysex::applySw1(p, static_cast<uint8_t>(vv));
     const int fs[4] = {W_RANGE, W_PULSE, W_SAW, W_CHORUS};
-    for (int f : fs) externalFieldWrite(f, p.v[f], o);
+    for (int f : fs) setField(f, p.v[f], o);
   } else if (pp == 0x11) {
     Patch p = st_.edit;
     sysex::applySw2(p, static_cast<uint8_t>(vv));
     const int fs[4] = {W_PWM_SRC, W_VCF_POL, W_VCA_MODE, W_HPF};
-    for (int f : fs) externalFieldWrite(f, p.v[f], o);
+    for (int f : fs) setField(f, p.v[f], o);
   }
 }
 
@@ -918,7 +803,6 @@ void Core::handleChannelMessage(const uint8_t* m, int len, int port) {
   const int type = m[0] & 0xF0;
   if (!st_.perf.v[P_OMNI] && ch + 1 != st_.perf.v[P_MIDI_CHANNEL]) return;
   const uint32_t source = 1u + static_cast<uint32_t>(port) * 16u + static_cast<uint32_t>(ch);
-  const int fn = mode() == Mode::J106 ? midiFunction() : 3;
   switch (type) {
     case 0x90:
       if (len < 3) return;
@@ -931,18 +815,11 @@ void Core::handleChannelMessage(const uint8_t* m, int len, int port) {
       return;
     case 0xB0: {
       if (len < 3) return;
-      const int cc = m[1];
-      if (cc == 120 || cc == 123 || cc == 64) {
-        handleCC(cc, m[2], source);
-      } else if (cc == 1) {
-        if (fn >= 2) handleCC(cc, m[2], source);
-      } else if (fn >= 3) {
-        handleCC(cc, m[2], source);
-      }
+      handleCC(m[1], m[2]);
       return;
     }
     case 0xE0: {
-      if (len < 3 || fn < 2) return;
+      if (len < 3) return;
       if (leverDragging_) return;  // incoming pitch bend ignored while the mouse drags the lever
       const int v = m[1] | (m[2] << 7);
       double l = (v - 8192) / 8191.0;
@@ -956,26 +833,20 @@ void Core::handleChannelMessage(const uint8_t* m, int len, int port) {
       return;
     }
     case 0xC0:
-      if (len < 2 || fn < 2) return;
-      selectSlot(m[1] + 1, Origin::Midi, false);
+      if (len < 2) return;
+      selectSlot(m[1] + 1, Origin::Midi);
       return;
     default: return;
   }
 }
 
-void Core::handleCC(int cc, int v, uint32_t /*source*/) {
-  const bool is106 = mode() == Mode::J106;
+void Core::handleCC(int cc, int v) {
   const Origin o = Origin::Midi;
-  auto fld = [&](int f, int val) { externalFieldWrite(f, val, o); };
+  auto fld = [&](int f, int val) { setField(f, val, o); };
   switch (cc) {
     case 1:
-      if (is106) {
-        pushMidi_ = v >= 64;
-        updatePush();
-      } else {
-        trigMidi_ = v >= 64;
-        updateLfoTrig();
-      }
+      trigMidi_ = v >= 64;
+      updateLfoTrig();
       return;
     case 3: fld(B_LFO_RATE, v); return;
     case 9: fld(B_LFO_DELAY, v); return;
@@ -1003,17 +874,14 @@ void Core::handleCC(int cc, int v, uint32_t /*source*/) {
     case 72: fld(B_ENV_R, v); return;
     case 93: fld(W_CHORUS, v / 32); return;
     case 30:
-      if (!is106) setPerf(P_LFO_TRIG_MODE, v >= 64 ? 1 : 0, o);
-      return;
-    case 86:
-      if (is106) setPerf(P_KEY_MODE, three(v), o);
+      setPerf(P_LFO_TRIG_MODE, v >= 64 ? 1 : 0, o);
       return;
     case 87: setPerf(P_BEND_DCO, v, o); return;
     case 5:
-      if (is106) setPerf(P_PORTA_TIME, v, o);
+      setPerf(P_PORTA_TIME, v, o);
       return;
     case 65:
-      if (is106) setPerf(P_PORTA_ON, v >= 64 ? 1 : 0, o);
+      setPerf(P_PORTA_ON, v >= 64 ? 1 : 0, o);
       return;
     case 64:
       pedalMidi_ = v >= 64;
@@ -1030,38 +898,12 @@ void Core::handleCC(int cc, int v, uint32_t /*source*/) {
 }
 
 void Core::handleSysex(const uint8_t* m, int len) {
-  const bool is106 = mode() == Mode::J106;
-  if (is106 && midiFunction() != 3) return;
   if (sysex::isDump(m, len)) {
     Patch p = st_.edit;
     sysex::applyDump(p, m);
-    if (m[2] == 0x30 && is106) {
-      const int slot = m[4] + 1;
-      if (slot > kNumSlots) return;
-      st_.currentSlot = slot;
-      recomputePendingBank();
-      if (!protect()) {
-        st_.bank[slot - 1].patch = p;
-        slotChanged(slot);
-        setEditPatch(p, Origin::Sysex);
-        st_.stored = p;
-        st_.edited = false;
-      } else {
-        setEditPatch(p, Origin::Sysex);
-        st_.stored = st_.bank[slot - 1].patch;
-        st_.edited = true;
-      }
-      setEditName(st_.bank[slot - 1].name);
-      st_.manual = false;
-      Event e;
-      e.type = EventType::ProgramChanged;
-      e.i = slot;
-      emit(e);
-    } else {
-      setEditPatch(p, Origin::Sysex);
-      st_.manual = true;
-      st_.edited = false;
-    }
+    setEditPatch(p, Origin::Sysex);
+    st_.manual = true;
+    st_.edited = false;
     showMessage(LedMessage::Received);
     markDirty();
     return;
@@ -1077,20 +919,7 @@ void Core::handleSysex(const uint8_t* m, int len) {
 
 void Core::noteOnFrom(uint32_t source, int note, int vel, bool fromKeyboard) {
   if (note < k::kNoteLow || note > k::kNoteHigh) return;  // ignored, including the note-off
-  if (ktArmed_ && mode() == Mode::J106) {
-    ktArmed_ = false;
-    dirty_ = true;
-    setPerf(P_KEY_TRANSPOSE, clampi(note - 60, -12, 12), originOf(fromKeyboard ? Source::Keyboard : Source::System));
-    return;  // does not sound, is not transmitted
-  }
-  if (fromKeyboard) {
-    kbdNotes_[note] = true;
-    if (canTx()) {
-      const uint8_t m[3] = {static_cast<uint8_t>(0x90 | ((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15)),
-                            static_cast<uint8_t>(note), 64};
-      tx(m, 3);
-    }
-  }
+  if (fromKeyboard) kbdNotes_[note] = true;
   engine_.noteOn(Engine::makeKey(source, note), note, vel);
 }
 
@@ -1099,32 +928,11 @@ void Core::noteOffFrom(uint32_t source, int note, bool fromKeyboard) {
   if (fromKeyboard) {
     if (!kbdNotes_[note]) return;
     kbdNotes_[note] = false;
-    if (canTx()) {
-      const uint8_t m[3] = {static_cast<uint8_t>(0x90 | ((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15)),
-                            static_cast<uint8_t>(note), 0};
-      tx(m, 3);
-    }
   }
   engine_.noteOff(Engine::makeKey(source, note), note);
 }
 
 void Core::updatePedal() { engine_.pedal(pedalMidi_ || pedalKey_); }
-
-void Core::updatePush() {
-  const bool all = pushPanel_ || pushKey_ || pushMidi_;
-  const bool local = pushPanel_ || pushKey_;
-  engine_.setPush(all);
-  // transmit CC1 when the locally held push changes (mouse or key 3), functions II and III
-  if (local != localPushSent_) {
-    localPushSent_ = local;
-    if (canTx() && midiFunction() >= 2) {
-      const uint8_t m[3] = {static_cast<uint8_t>(0xB0 | ((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15)), 1,
-                            static_cast<uint8_t>(local ? 127 : 0)};
-      tx(m, 3);
-    }
-  }
-  dirty_ = true;
-}
 
 void Core::updateLfoTrig() {
   engine_.setLfoTrig(trigPanel_ || trigKey_ || trigMidi_);
@@ -1141,8 +949,6 @@ void Core::releaseKeyboard() {
     c.b = 0;
     handleCommand(c);
   }
-  pushPanel_ = pushKey_ = false;
-  updatePush();
   trigPanel_ = trigKey_ = false;
   updateLfoTrig();
   leverDragging_ = false;
@@ -1156,71 +962,10 @@ void Core::releaseKeyboard() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// transmit (R-M3)
-
-void Core::tx(const uint8_t* bytes, int len) {
-  if (!canTx()) return;  // 60 mode transmits nothing
-  Event e;
-  e.type = EventType::MidiOut;
-  e.len = static_cast<uint8_t>(len);
-  std::memcpy(e.data, bytes, static_cast<std::size_t>(len));
-  emit(e);
-}
-
-void Core::txRateLimited(int channel, const uint8_t* bytes, int len) {
-  const int64_t now = engine_.now();
-  const int64_t interval = static_cast<int64_t>(std::ceil(k::kTxIntervalS * fs_));
-  if (now - txLast_[channel] >= interval) {
-    tx(bytes, len);
-    txLast_[channel] = now;
-    txPending_[channel] = false;
-  } else {
-    std::memcpy(txBytes_[channel], bytes, static_cast<std::size_t>(len));
-    txLen_[channel] = static_cast<uint8_t>(len);
-    txPending_[channel] = true;
-  }
-}
-
-void Core::flushRateLimited(bool force) {
-  const int64_t now = engine_.now();
-  const int64_t interval = static_cast<int64_t>(std::ceil(k::kTxIntervalS * fs_));
-  for (int c = 0; c < kTxChannels; ++c) {
-    if (!txPending_[c]) continue;
-    if (force || now - txLast_[c] >= interval) {
-      tx(txBytes_[c], txLen_[c]);
-      txLast_[c] = now;
-      txPending_[c] = false;
-    }
-  }
-}
-
-void Core::txParamForField(int f) {
-  const int pp = sysex::paramFor(f);
-  if (pp < 0) return;
-  int vv;
-  if (pp < kNumSliders) vv = st_.edit.v[pp];
-  else if (pp == 0x10) vv = sysex::encodeSw1(st_.edit);
-  else vv = sysex::encodeSw2(st_.edit);
-  const uint8_t m[7] = {0xF0, 0x41, 0x32, static_cast<uint8_t>((st_.perf.v[P_MIDI_CHANNEL] - 1) & 15),
-                        static_cast<uint8_t>(pp), static_cast<uint8_t>(vv & 0x7F), 0xF7};
-  txRateLimited(pp, m, 7);
-}
-
-void Core::txDump(uint8_t type, int pp, const Patch& p) {
-  // A dump carries every parameter: F0 41 32 values still held back by the 10 ms limit are superseded
-  // and must not reach the receiver after it (they would overwrite the dumped patch there).
-  for (int c = 0; c <= 0x11; ++c) txPending_[c] = false;
-  uint8_t m[24];
-  sysex::encodeDump(p, type, st_.perf.v[P_MIDI_CHANNEL] - 1, pp, m);
-  tx(m, 24);
-}
-
-// ------------------------------------------------------------------------------------------------
 // display
 
 LedState Core::led() const {
   LedState L;
-  const Mode m = mode();
   if (msg_ != LedMessage::None) {
     static const char* texts[] = {"  ", "Pr", "Er", "rc", "ok", "rE"};
     const char* t = texts[static_cast<int>(msg_)];
@@ -1232,17 +977,12 @@ LedState Core::led() const {
     return L;
   }
   L.dp = st_.edited;
-  if (ktArmed_ && m == Mode::J106) {
-    L.text[0] = 't';
-    L.text[1] = '-';
-    return L;
-  }
   L.blink = writeArmed_;
   if (st_.manual) {
     L.text[0] = '-';
     L.text[1] = '-';
   } else {
-    const int b = bankOf(st_.currentSlot, m);
+    const int b = bankOf(st_.currentSlot);
     if (b == 0) {
       L.text[0] = ' ';
       L.text[1] = ' ';
@@ -1257,45 +997,30 @@ LedState Core::led() const {
 uint64_t Core::buttonLeds(uint64_t* blink) const {
   uint64_t on = 0, bl = 0;
   auto set = [&](int bit) { on |= (1ull << bit); };
-  const Mode m = mode();
-  const bool is106 = m == Mode::J106;
   const Patch& e = st_.edit;
   auto eff = [&](int f) { return sysex::eff(e, f); };
-  if (is106) set(L_RANGE16 + eff(W_RANGE));  // RANGE exists in 106 mode only (§5.2)
   if (eff(W_PULSE)) set(L_PULSE);
   if (eff(W_SAW)) set(L_SAW);
-  int ch = eff(W_CHORUS);
-  if (is106) {
-    if (ch == 3) ch = 1;
-    set(ch == 0 ? L_CHORUS_OFF : ch == 1 ? L_CHORUS_I : L_CHORUS_II);
-    if (st_.perf.v[P_PORTA_ON]) set(L_PORTA);
-    const int km = st_.perf.v[P_KEY_MODE];
-    if (km == 0 || km == 2) set(L_POLY1);
-    if (km == 1 || km == 2) set(L_POLY2);
-    set(st_.pendingGroup ? L_GROUP_B : L_GROUP_A);
-    set(L_BANK1 + st_.pendingBank - 1);
-    if (ktArmed_) bl |= 1ull << L_KEY_TRANSPOSE;
-    else if (st_.perf.v[P_KEY_TRANSPOSE] != 0) set(L_KEY_TRANSPOSE);
+  if (st_.perf.v[P_PORTA_ON]) set(L_PORTA);
+  const int ch = eff(W_CHORUS);
+  if (eff(W_SUB)) set(L_SUB);
+  if (ch == 1 || ch == 3) set(L_CHORUS_I);
+  if (ch == 2 || ch == 3) set(L_CHORUS_II);
+  if (st_.perf.v[P_HOLD]) set(L_HOLD);
+  if (st_.perf.v[P_ARP_ON]) set(L_ARP);
+  const int pb = st_.pendingBank;
+  if (pb == 6) {
+    set(L_BANK1);
+    set(L_BANK5);
+  } else if (pb == 7) {
+    set(L_BANK1 + 1);
+    set(L_BANK5);
   } else {
-    if (eff(W_SUB)) set(L_SUB);
-    if (ch == 1 || ch == 3) set(L_CHORUS_I);
-    if (ch == 2 || ch == 3) set(L_CHORUS_II);
-    if (st_.perf.v[P_HOLD]) set(L_HOLD);
-    if (st_.perf.v[P_ARP_ON]) set(L_ARP);
-    const int pb = st_.pendingBank;
-    if (pb == 6) {
-      set(L_BANK1);
-      set(L_BANK1 + 4);
-    } else if (pb == 7) {
-      set(L_BANK1 + 1);
-      set(L_BANK1 + 4);
-    } else {
-      set(L_BANK1 + pb - 1);
-    }
-    if (trigPanel_ || trigKey_ || trigMidi_) set(L_LFO_TRIG);
+    set(L_BANK1 + pb - 1);
   }
-  const int cb = bankOf(st_.currentSlot, m);
-  const bool sameBank = cb != 0 && cb == st_.pendingBank && (!is106 || groupOf(st_.currentSlot) == st_.pendingGroup);
+  if (trigPanel_ || trigKey_ || trigMidi_) set(L_LFO_TRIG);
+  const int cb = bankOf(st_.currentSlot);
+  const bool sameBank = cb != 0 && cb == st_.pendingBank;
   if (!st_.manual && sameBank) set(L_PATCH1 + patchOf(st_.currentSlot) - 1);
   if (st_.manual) set(L_MANUAL);
   if (writeArmed_) bl |= 1ull << L_WRITE;
@@ -1312,15 +1037,12 @@ void Core::fillSnapshot(Snapshot& s) const {
   s.manual = st_.manual;
   s.currentSlot = static_cast<int16_t>(st_.currentSlot);
   s.pendingBank = static_cast<int8_t>(st_.pendingBank);
-  s.pendingGroup = static_cast<int8_t>(st_.pendingGroup);
   s.perf = st_.perf;
   s.settings = st_.settings;
   s.led = led();
   s.buttonLeds = buttonLeds(&s.buttonBlink);
   s.writeArmed = writeArmed_;
-  s.ktArmed = ktArmed_;
   s.lfoTrigHeld = trigPanel_ || trigKey_ || trigMidi_;
-  s.push = pushPanel_ || pushKey_ || pushMidi_;
   s.lever = static_cast<float>(lever_);
   s.latency = engine_.latencySamples();
   s.droppedEvents = dropped_;

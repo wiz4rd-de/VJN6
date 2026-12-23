@@ -1,29 +1,25 @@
 <script lang="ts">
-  // A 20 × 300 slider with a 0–10 tick scale (§5.2); the 60 VCA LEVEL is centre-zero with a −5…+5
-  // scale (R-P5, C-4); the 106 HPF slider snaps to 4 positions.
+  // A 20 × 300 slider with a 0–10 tick scale (§5.2); VCA LEVEL is centre-zero with a −5…+5
+  // scale (R-P5, C-4).
   import { app } from '../model.svelte';
   import { Field } from '../protocol';
   import { fieldTooltip, fieldV, parseTyped } from './format';
   import { keyStep, startVerticalDrag, wheel, wheelStep, clamp } from './interaction';
-  import { SLIDER_CAP_H, SLIDER_H, SLIDER_W, type HpfSliderDef, type SliderDef } from './layout';
+  import { SLIDER_CAP_H, SLIDER_H, SLIDER_W, type SliderDef } from './layout';
 
-  let { def, is106 }: { def: SliderDef | HpfSliderDef; is106: boolean } = $props();
+  let { def }: { def: SliderDef } = $props();
 
-  const isHpf = $derived(def.kind === 'hpfSlider');
-  const field = $derived(def.kind === 'slider' ? def.field : Field.HPF);
-  const max = $derived(isHpf ? 3 : 127);
-  const raw = $derived(app.core?.edit[field] ?? 0);
-  // a stored HPF outside 0–3 reads as 0 (§4.1)
-  const value = $derived(isHpf ? (raw < 4 ? raw : 0) : raw);
-  const label = $derived(def.kind === 'slider' ? (is106 && def.label106 ? def.label106 : def.label) : '');
+  const field = $derived(def.field);
+  const max = 127;
+  const value = $derived(app.core?.edit[field] ?? 0);
   const ctx = $derived(app.core?.edit ?? []);
-  const tooltip = () => fieldTooltip(def.aria, field, value, is106, ctx);
+  const tooltip = () => fieldTooltip(def.aria, field, value, ctx);
   const travel = SLIDER_H - SLIDER_CAP_H;
   const capY = $derived((1 - value / max) * travel);
-  const ticks = $derived(Array.from({ length: isHpf ? 4 : 11 }, (_, i) => i));
+  const ticks = Array.from({ length: 11 }, (_, i) => i);
   const tickY = (i: number, n: number) => (1 - i / (n - 1)) * travel + SLIDER_CAP_H / 2;
   // the same 11 tick positions, numbered −5…+5 with 0 at the centre (the panel's typographic minus)
-  const centreZero = $derived(!is106 && field === Field.VCA_LEVEL);
+  const centreZero = $derived(field === Field.VCA_LEVEL);
   const tickLabel = (i: number) => {
     if (!centreZero) return String(i);
     const t = i - 5;
@@ -45,7 +41,6 @@
   function onPointerDown(e: PointerEvent) {
     if (!el) return;
     startVerticalDrag(e, el, { get: () => value, set, min: 0, max }, () => app.scale, {
-      pxPerStep: isHpf ? () => travel / 3 : undefined,
       begin: () => app.gesture({ f: field }, true),
       end: () => app.gesture({ f: field }, false),
     });
@@ -68,21 +63,21 @@
   function onDblClick() {
     app.openTyped({
       owner: def.id,
-      initial: fieldV(field, value, is106),
+      initial: fieldV(field, value),
       x: def.x + SLIDER_W / 2 - 28,
       y: def.y - 24,
       w: 56,
       returnFocus: el ?? null,
       commit: (text) => {
-        const b = parseTyped(isHpf ? 'hpf' : centreZero ? 'vca60' : 'byte', text, 0, max);
+        const b = parseTyped(centreZero ? 'vca' : 'byte', text, 0, max);
         if (b !== null) set(b);
       },
     });
   }
 </script>
 
-{#if label}
-  <div class="legend" aria-hidden="true" style="left:{def.x + SLIDER_W / 2 - 30}px; top:{def.y - 30}px">{label}</div>
+{#if def.label}
+  <div class="legend" aria-hidden="true" style="left:{def.x + SLIDER_W / 2 - 30}px; top:{def.y - 30}px">{def.label}</div>
 {/if}
 <svg
   class="scale"

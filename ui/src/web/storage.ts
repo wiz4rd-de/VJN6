@@ -9,11 +9,9 @@ export const KEY_DEVICES = 'devices';
 export interface DeviceChoices {
   /** Ids of the Web MIDI inputs the user unchecked; every other input is enabled. */
   disabledInputs: string[];
-  /** Id of the chosen MIDI output, or "" for none. */
-  output: string;
 }
 
-export const DEFAULT_DEVICES: DeviceChoices = { disabledInputs: [], output: '' };
+export const DEFAULT_DEVICES: DeviceChoices = { disabledInputs: [] };
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -82,7 +80,6 @@ export class StateStore {
     const v = (await this.get(KEY_DEVICES)) as Partial<DeviceChoices> | undefined;
     return {
       disabledInputs: Array.isArray(v?.disabledInputs) ? v.disabledInputs.filter((x) => typeof x === 'string') : [],
-      output: typeof v?.output === 'string' ? v.output : '',
     };
   }
 }

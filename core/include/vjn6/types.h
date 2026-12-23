@@ -6,13 +6,13 @@
 
 namespace vjn6 {
 
-enum class Mode { J60, J106 };
 enum class Noise { Off, Half, Original };
 
 constexpr int kNumSliders = 16;
 constexpr int kNumSwitches = 9;
 constexpr int kNumFields = kNumSliders + kNumSwitches;  // 25
 constexpr int kNumSlots = 128;
+constexpr int kHpfBassBoost = 4;  // W8 = 4: the Juno-106's bass boost
 constexpr int kNameMax = 12;
 
 // Patch fields: B0..B15 = 0..15, W0..W8 = 16..24 (§4.1).
@@ -42,25 +42,25 @@ struct Slot {
 
 // Performance settings (§4.2). The first 14 are host parameters f_* in §4.8 order.
 enum Perf : uint8_t {
-  P_KEY_MODE = 0,     // 0 POLY 1, 1 POLY 2, 2 UNISON (106)
-  P_PORTA_ON,         // 0/1 (106)
-  P_PORTA_TIME,       // 0..127 (106)
+  P_KEY_MODE = 0,     // 0..2, reserved: stored and automatable, without effect (§4.2)
+  P_PORTA_ON,         // 0/1
+  P_PORTA_TIME,       // 0..127
   P_BEND_DCO,         // 0..127
   P_BEND_VCF,         // 0..127
-  P_LFO_TRIG_SENS,    // 0..127 (106)
-  P_LFO_TRIG_MODE,    // 0 AUTO, 1 MANUAL (60)
-  P_HOLD,             // 0/1 (60)
-  P_ARP_ON,           // 0/1 (60)
-  P_ARP_MODE,         // 0 UP, 1 U&D, 2 DOWN (60)
-  P_ARP_RANGE,        // 1..3 (60)
-  P_ARP_RATE,         // 0..127 (60)
-  P_OCT_TRANSPOSE,    // 0 L, 1 N, 2 H (60)
-  P_KEY_TRANSPOSE,    // -12..+12 (106)
+  P_LFO_TRIG_SENS,    // 0..127, reserved like P_KEY_MODE
+  P_LFO_TRIG_MODE,    // 0 AUTO, 1 MANUAL
+  P_HOLD,             // 0/1
+  P_ARP_ON,           // 0/1
+  P_ARP_MODE,         // 0 UP, 1 U&D, 2 DOWN
+  P_ARP_RANGE,        // 1..3
+  P_ARP_RATE,         // 0..127
+  P_OCT_TRANSPOSE,    // 0 L, 1 N, 2 H
+  P_KEY_TRANSPOSE,    // -12..+12, reserved like P_KEY_MODE
   P_TUNE,             // 0..127, 64 = 0 cents
   P_VOLUME,           // 0..127
   P_MIDI_CHANNEL,     // 1..16
   P_OMNI,             // 0/1
-  P_MIDI_FUNCTION,    // 1 = I, 2 = II, 3 = III (106)
+  P_MIDI_FUNCTION,    // 1..3, reserved like P_KEY_MODE
   P_PROTECT,          // 0/1
   P_COUNT
 };
@@ -68,7 +68,7 @@ constexpr int kNumHostPerf = 14;
 
 // §4.4 settings held in state (devices live outside the core).
 enum SettingId : uint8_t {
-  S_MODE = 0,         // 0 = 60, 1 = 106
+  S_RESERVED0 = 0,    // was the 60/106 mode; always 0 (a state saved in 106 mode loads as 0)
   S_CHORUS_NOISE,     // 0 OFF, 1 HALF, 2 ORIGINAL
   S_VARIATION,        // 0..100 in steps of 10
   S_VELOCITY,         // 0/1
@@ -105,7 +105,6 @@ inline void perfRange(int p, int& lo, int& hi) {
 
 inline void settingRange(int s, int& lo, int& hi) {
   switch (s) {
-    case S_MODE: lo = 0; hi = 1; return;
     case S_CHORUS_NOISE: lo = 0; hi = 2; return;
     case S_VARIATION: lo = 0; hi = 100; return;
     case S_VELOCITY: case S_MONO: case S_KBD_PLAY: lo = 0; hi = 1; return;
@@ -121,7 +120,7 @@ inline int switchCount(int field) {
     case W_RANGE: return 3;
     case W_CHORUS: return 4;
     case W_PWM_SRC: return 3;
-    case W_HPF: return 4;
+    case W_HPF: return 5;
     default: return 2;
   }
 }

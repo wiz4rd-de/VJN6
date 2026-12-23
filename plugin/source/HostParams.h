@@ -1,4 +1,4 @@
-// The 40 host parameters of SPEC §4.8 as JUCE parameters.
+// The 41 host parameters of SPEC §4.8 as JUCE parameters.
 //
 // Host writes are detected in valueChanged(): every setValue() that does not happen inside an
 // OwnWriteScope (the plugin reporting a core change to the host) is a host write and is handed to
@@ -13,7 +13,7 @@
 
 namespace vjn6plugin {
 
-constexpr int kNumHostParams = 40;
+constexpr int kNumHostParams = 41;
 
 class HostWriteListener {
  public:
@@ -50,9 +50,7 @@ int perfForHostIndex(int index);  // -1 for fields
 
 // Creates parameter `index` with the given default (native units). `access` receives the
 // NativeParam view of the returned object.
-// `mode` (0 = 60, 1 = 106, read on any thread) selects the value strings of the active mode (§4.8:
-// p_vca_level differs between the modes, v3.2 C-4).
 std::unique_ptr<juce::RangedAudioParameter> createHostParameter(int index, int defaultNative, HostWriteListener& listener,
-                                                                 NativeParam*& access, const std::atomic<int>& mode);
+                                                                 NativeParam*& access);
 
 }  // namespace vjn6plugin

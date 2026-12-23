@@ -5,15 +5,14 @@
   import { parseTyped, perfTooltip, perfV } from './format';
   import { clamp, keyStep, startVerticalDrag, wheel, wheelStep } from './interaction';
   import { KNOB, type KnobDef } from './layout';
-  import { skinFor } from '../skins/skins';
+  import { SKIN as skin } from '../skins/skins';
 
-  let { def, is106 }: { def: KnobDef; is106: boolean } = $props();
+  let { def }: { def: KnobDef } = $props();
 
   const min = 0;
   const max = 127;
   const value = $derived(app.core?.perf[def.perf] ?? 0);
-  const tooltip = () => perfTooltip(def.aria, def.perf, value, is106);
-  const skin = $derived(skinFor(is106));
+  const tooltip = () => perfTooltip(def.aria, def.perf, value);
   const angle = $derived(-135 + (270 * (value - min)) / (max - min));
   const r = KNOB / 2;
 

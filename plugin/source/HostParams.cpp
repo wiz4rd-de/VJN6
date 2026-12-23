@@ -8,29 +8,24 @@ namespace vjn6plugin {
 namespace {
 thread_local bool tlsOwnWrite = false;
 
-vjn6::Mode modeOf(const std::atomic<int>& mode) {
-  return mode.load(std::memory_order_relaxed) == 1 ? vjn6::Mode::J106 : vjn6::Mode::J60;
+juce::String valueText(int index, int native) {
+  return juce::String(vjn6::display::hostValueString(index, native));
 }
 
-juce::String valueText(int index, int native, const std::atomic<int>& mode) {
-  return juce::String(vjn6::display::hostValueString(index, native, modeOf(mode)));
-}
-
-int valueFromText(int index, const juce::String& text, int fallback, const std::atomic<int>& mode) {
+int valueFromText(int index, const juce::String& text, int fallback) {
   int v = fallback;
-  if (vjn6::display::hostValueFromString(index, text.trim().toStdString(), v, modeOf(mode))) return v;
+  if (vjn6::display::hostValueFromString(index, text.trim().toStdString(), v)) return v;
   return fallback;
 }
 
 class IntParam final : public juce::AudioParameterInt, public NativeParam {
  public:
-  IntParam(int index, const vjn6::display::HostParamInfo& info, int def, HostWriteListener& l,
-           const std::atomic<int>& mode)
+  IntParam(int index, const vjn6::display::HostParamInfo& info, int def, HostWriteListener& l)
       : juce::AudioParameterInt(juce::ParameterID{info.id, 1}, info.name, info.minValue, info.maxValue, def,
                                 juce::AudioParameterIntAttributes()
-                                    .withStringFromValueFunction([index, &mode](int v, int) { return valueText(index, v, mode); })
-                                    .withValueFromStringFunction([index, def, &mode](const juce::String& t) {
-                                      return valueFromText(index, t, def, mode);
+                                    .withStringFromValueFunction([index](int v, int) { return valueText(index, v); })
+                                    .withValueFromStringFunction([index, def](const juce::String& t) {
+                                      return valueFromText(index, t, def);
                                     })),
         index_(index),
         listener_(l) {}
@@ -50,14 +45,13 @@ class IntParam final : public juce::AudioParameterInt, public NativeParam {
 
 class ChoiceParam final : public juce::AudioParameterChoice, public NativeParam {
  public:
-  ChoiceParam(int index, const vjn6::display::HostParamInfo& info, int def, HostWriteListener& l,
-              const std::atomic<int>& mode)
+  ChoiceParam(int index, const vjn6::display::HostParamInfo& info, int def, HostWriteListener& l)
       : juce::AudioParameterChoice(
             juce::ParameterID{info.id, 1}, info.name, choicesOf(info), def - info.minValue,
             juce::AudioParameterChoiceAttributes()
-                .withStringFromValueFunction([index, minV = info.minValue, &mode](int i, int) { return valueText(index, i + minV, mode); })
-                .withValueFromStringFunction([index, def, minV = info.minValue, &mode](const juce::String& t) {
-                  return valueFromText(index, t, def, mode) - minV;
+                .withStringFromValueFunction([index, minV = info.minValue](int i, int) { return valueText(index, i + minV); })
+                .withValueFromStringFunction([index, def, minV = info.minValue](const juce::String& t) {
+                  return valueFromText(index, t, def) - minV;
                 })),
         index_(index),
         min_(info.minValue),
@@ -83,13 +77,12 @@ class ChoiceParam final : public juce::AudioParameterChoice, public NativeParam 
 
 class BoolParam final : public juce::AudioParameterBool, public NativeParam {
  public:
-  BoolParam(int index, const vjn6::display::HostParamInfo& info, int def, HostWriteListener& l,
-            const std::atomic<int>& mode)
+  BoolParam(int index, const vjn6::display::HostParamInfo& info, int def, HostWriteListener& l)
       : juce::AudioParameterBool(juce::ParameterID{info.id, 1}, info.name, def != 0,
                                  juce::AudioParameterBoolAttributes()
-                                     .withStringFromValueFunction([index, &mode](bool b, int) { return valueText(index, b ? 1 : 0, mode); })
-                                     .withValueFromStringFunction([index, def, &mode](const juce::String& t) {
-                                       return valueFromText(index, t, def, mode) != 0;
+                                     .withStringFromValueFunction([index](bool b, int) { return valueText(index, b ? 1 : 0); })
+                                     .withValueFromStringFunction([index, def](const juce::String& t) {
+                                       return valueFromText(index, t, def) != 0;
                                      })),
         index_(index),
         listener_(l) {}
@@ -107,7 +100,8 @@ class BoolParam final : public juce::AudioParameterBool, public NativeParam {
   HostWriteListener& listener_;
 };
 
-bool isPerfBool(int index) {
+bool isBool(int index) {
+  if (index == vjn6::display::kHostBassBoost) return true;
   const int p = perfForHostIndex(index);
   return p == vjn6::P_PORTA_ON || p == vjn6::P_HOLD || p == vjn6::P_ARP_ON;
 }
@@ -118,30 +112,30 @@ OwnWriteScope::~OwnWriteScope() { tlsOwnWrite = previous_; }
 
 int hostIndexForPerf(int perf) {
   if (perf >= 0 && perf < vjn6::kNumHostPerf) return vjn6::kNumFields + perf;
-  if (perf == vjn6::P_TUNE) return kNumHostParams - 1;
+  if (perf == vjn6::P_TUNE) return vjn6::display::kHostTune;
   return -1;
 }
 
 int perfForHostIndex(int index) {
   if (index >= vjn6::kNumFields && index < vjn6::kNumFields + vjn6::kNumHostPerf) return index - vjn6::kNumFields;
-  if (index == kNumHostParams - 1) return vjn6::P_TUNE;
+  if (index == vjn6::display::kHostTune) return vjn6::P_TUNE;
   return -1;
 }
 
 std::unique_ptr<juce::RangedAudioParameter> createHostParameter(int index, int def, HostWriteListener& listener,
-                                                                 NativeParam*& access, const std::atomic<int>& mode) {
+                                                                 NativeParam*& access) {
   const auto& info = vjn6::display::hostParam(index);
-  if (isPerfBool(index)) {
-    auto p = std::make_unique<BoolParam>(index, info, def, listener, mode);
+  if (isBool(index)) {
+    auto p = std::make_unique<BoolParam>(index, info, def, listener);
     access = p.get();
     return p;
   }
   if (info.isChoice) {
-    auto p = std::make_unique<ChoiceParam>(index, info, def, listener, mode);
+    auto p = std::make_unique<ChoiceParam>(index, info, def, listener);
     access = p.get();
     return p;
   }
-  auto p = std::make_unique<IntParam>(index, info, def, listener, mode);
+  auto p = std::make_unique<IntParam>(index, info, def, listener);
   access = p.get();
   return p;
 }

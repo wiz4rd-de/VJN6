@@ -1,7 +1,6 @@
 <script lang="ts">
-  // Settings overlay (§5.6): mode at the top, the other §4.4 settings, MIDI receive channel, omni,
-  // MIDI function (106) and memory protect, the device section and the status line. Changes apply
-  // immediately.
+  // Settings overlay (§5.6): the §4.4 settings, MIDI receive channel, omni and memory protect, the
+  // device section and the status line. Changes apply immediately.
   import { app } from '../model.svelte';
   import { shortenMiddle } from '../bank/notices';
   import Overlay from '../overlay/Overlay.svelte';
@@ -80,17 +79,6 @@
       ],
     },
     {
-      id: 'midi-function',
-      label: 'MIDI function (106)',
-      kind: 'perf',
-      key: Perf.MIDI_FUNCTION,
-      choices: [
-        { v: 1, label: 'I' },
-        { v: 2, label: 'II' },
-        { v: 3, label: 'III' },
-      ],
-    },
-    {
       id: 'protect',
       label: 'Memory protect',
       kind: 'perf',
@@ -124,18 +112,6 @@
   <div class="st">
     <header>
       <h2>SETTINGS</h2>
-      <div class="mode" role="group" aria-label="Mode">
-        <span class="mode-label">Mode</span>
-        {#each [0, 1] as m (m)}
-          <button
-            type="button"
-            class="mode-btn"
-            aria-pressed={s(Setting.MODE) === m}
-            data-testid="set-mode-{m ? '106' : '60'}"
-            onclick={() => app.setSetting(Setting.MODE, m)}>{m ? '106' : '60'}</button
-          >
-        {/each}
-      </div>
     </header>
 
     <div class="cols">
@@ -238,23 +214,6 @@
                   {#if env.inputs.length === 0}<div class="none">No MIDI inputs</div>{/if}
                 </div>
               {/if}
-              <div class="row">
-                <label class="lbl" for="set-midi-output">MIDI output</label>
-                <select
-                  id="set-midi-output"
-                  data-testid="set-midi-output"
-                  value={env.output}
-                  title={env.outputs.find((o) => o.id === env.output)?.name ?? 'None'}
-                  onchange={(e) => {
-                    const id = (e.currentTarget as HTMLSelectElement).value;
-                    if (isWeb) app.web?.midi?.setOutput(id);
-                    else app.send({ t: 'midiOutput', name: id });
-                  }}
-                >
-                  <option value="">None</option>
-                  {#each env.outputs as o (o.id)}<option value={o.id} title={o.name}>{shortenMiddle(o.name, 40)}</option>{/each}
-                </select>
-              </div>
               {#if isWeb && !env.sysexPermitted}
                 <div class="state" data-testid="set-sysex-state">SysEx not permitted — SysEx disabled.</div>
               {/if}
@@ -291,21 +250,6 @@
     font-size: 22px;
     font-weight: 600;
     letter-spacing: 0.12em;
-  }
-  .mode {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .mode-label {
-    color: var(--legend-dim);
-    margin-right: 6px;
-  }
-  .mode-btn {
-    width: 72px;
-    height: 34px;
-    font-family: 'Oswald', sans-serif;
-    font-size: 18px;
   }
   .cols {
     flex: 1;
@@ -362,7 +306,6 @@
     border-color: var(--lamp-on);
     position: relative;
   }
-  .mode-btn,
   .wide,
   .close {
     border-radius: 4px;

@@ -101,12 +101,12 @@ describe('AC-K1.1 computer keyboard map (play on)', () => {
     ]);
   });
 
-  it('AC-K1.1 3 holds push (106) / LFO TRIG (60)', () => {
+  it('AC-K1.1 3 holds LFO TRIG', () => {
     down('Digit3');
     up('Digit3');
     expect(sent).toEqual([
-      { t: 'push', on: true },
-      { t: 'push', on: false },
+      { t: 'trig', on: true },
+      { t: 'trig', on: false },
     ]);
   });
 
@@ -163,7 +163,7 @@ describe('AC-K2.1 computer keyboard behaviour', () => {
       { t: 'note', n: 64, vel: 0 },
       { t: 'pedal', on: false },
       { t: 'lever', v: 0, drag: false, src: 'keyboard' },
-      { t: 'push', on: false },
+      { t: 'trig', on: false },
     ]);
   });
 

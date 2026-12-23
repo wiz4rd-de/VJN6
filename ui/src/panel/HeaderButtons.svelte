@@ -1,7 +1,6 @@
 <script lang="ts">
   // BANKS and SETTINGS in the panel's top strip (above the y = 40 rule, right-aligned to the right
-  // edge box). The overlays were reachable only through the R-U2 shortcuts, so the mode choice in
-  // Settings (§5.6, F-12) could not be found by clicking. Drawn in both modes; after the right edge
+  // edge box). They make the overlays reachable without the R-U2 shortcuts (F-12). After the right edge
   // in the Tab order, so the R-U3 panel order is unchanged (DECISIONS.md).
   import { app } from '../model.svelte';
 

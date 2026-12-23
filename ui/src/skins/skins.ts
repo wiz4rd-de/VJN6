@@ -1,11 +1,10 @@
-// The two skins (§11), chosen by mode and sharing one geometry. Colour assignments are visual
+// The panel skin (§11). Colour assignments are visual
 // latitude (§14); every colour is a §11 token.
 
 import type { CapColor, SectionId } from '../panel/layout';
 
 export interface Skin {
   panel: string;
-  cheek: 'wood' | 'black';
   /** Header band colour per section box (memory row and right edge have none). */
   header: Partial<Record<SectionId, string>>;
   /** Box outline. */
@@ -18,9 +17,8 @@ export interface Skin {
 
 const DARK_TEXT = '#141414';
 
-export const SKIN_60: Skin = {
-  panel: 'var(--panel-60)',
-  cheek: 'wood',
+export const SKIN: Skin = {
+  panel: 'var(--panel)',
   header: {
     controller: 'var(--cap-grey)',
     lfo: 'var(--cap-orange)',
@@ -49,41 +47,6 @@ export const SKIN_60: Skin = {
   knobPointer: 'var(--legend)',
 };
 
-export const SKIN_106: Skin = {
-  panel: 'var(--panel-106)',
-  cheek: 'black',
-  header: {
-    controller: 'var(--box-white)',
-    lfo: 'var(--box-red)',
-    dco: 'var(--box-red)',
-    hpf: 'var(--box-blue)',
-    vcf: 'var(--box-blue)',
-    vca: 'var(--box-white)',
-    env: 'var(--box-white)',
-    chorus: 'var(--box-blue)',
-  },
-  border: {
-    controller: 'var(--box-white)',
-    lfo: 'var(--box-red)',
-    dco: 'var(--box-red)',
-    hpf: 'var(--box-blue)',
-    vcf: 'var(--box-blue)',
-    vca: 'var(--box-white)',
-    env: 'var(--box-white)',
-    chorus: 'var(--box-blue)',
-    memory: 'var(--box-white)',
-    right: 'var(--box-white)',
-  },
-  legend: 'var(--legend)',
-  dim: 'var(--legend-dim)',
-  knob: '#1A1B1D',
-  knobPointer: 'var(--legend)',
-};
-
-export function skinFor(is106: boolean): Skin {
-  return is106 ? SKIN_106 : SKIN_60;
-}
-
 /** Text colour on a header band: dark on the light tokens, the legend colour on red and blue. */
 export function headerText(color: string | undefined): string {
   if (!color) return 'var(--legend)';
@@ -95,5 +58,4 @@ export const CAP_FILL: Record<CapColor, string> = {
   yellow: 'var(--cap-yellow)',
   grey: 'var(--cap-grey)',
   white: 'var(--cap-white)',
-  blue: 'var(--cap-blue)',
 };

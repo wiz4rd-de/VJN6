@@ -14,7 +14,7 @@ For each mode it writes into DIR (default: ./vjn6-capture):
                                    spec gives one; analyze.py writes the same columns with 'measured' filled.
   results-template-<mode>.md       the procedure and the same table per row, for filling in by hand.
 
-106 mode: set the Juno-106 (or VJN6 in 106 mode) to MIDI channel 1 and MIDI function III, play the file
+106 mode: set the Juno-106 to MIDI channel 1 and MIDI function III, play the file
 from the start and record the line outputs (stereo, 96 kHz / 24-bit) in one take. 60 mode: the panel is
 set by hand from each step's text (a Juno-60 has no MIDI); record one file per step named <step>.wav.
 VJN6 in 60 mode takes the same file over MIDI. Standard library only.
@@ -87,17 +87,17 @@ def sysex_event(msg):
 
 def instructions(mode):
     if mode == "106":
-        return ["VJN6 capture protocol, 106 mode (SPEC 15.4).",
-                "Juno-106 or VJN6 in 106 mode: MIDI channel 1, MIDI function III; VJN6 Settings: mode 106.",
+        return ["VJN6 capture protocol, Juno-106 (SPEC 15.4).",
+                "Juno-106: MIDI channel 1, MIDI function III.",
                 "Record the line outputs L and R (stereo) at 96 kHz / 24-bit in one take from before the start "
                 "to after the end, then run tools/capture/analyze.py --recording take.wav --mode 106.",
                 "Performance controls named in a step text (key mode, portamento, bender) are set by hand on "
-                "the hardware; VJN6 receives them as CCs."]
+                "the hardware."]
     return ["VJN6 capture protocol, 60 mode (SPEC 15.4).",
             "Juno-60: set the panel by hand from each step text and play the notes listed; record one file "
             "per step named <step>.wav (96 kHz / 24-bit, stereo), then run tools/capture/analyze.py "
             "--steps-dir DIR --mode 60.",
-            "VJN6 in 60 mode receives the panel as the F0 41 31 message and can play this file in one take."]
+            "VJN6 receives the panel as the F0 41 31 message and can play this file in one take."]
 
 
 def build_midi(mode):
@@ -162,7 +162,7 @@ def write_templates(mode, out_dir, tracks):
     md = ["# VJN6 measurement results, %s mode" % mode, ""]
     md += ["Protocol (SPEC 15.4): %s" % " ".join(instructions(mode)), "",
            "Recorder: %s. Unit / serial: ________. Date: ________. Recording: ________." % (
-               "Juno-106 or VJN6 (106 mode)" if mode == "106" else "Juno-60 or VJN6 (60 mode)"), ""]
+               "Juno-106" if mode == "106" else "Juno-60 or VJN6"), ""]
     by_row = {}
     for r in rows:
         by_row.setdefault(r["row"], []).append(r)

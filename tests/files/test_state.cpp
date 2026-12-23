@@ -64,11 +64,10 @@ void nonDefault(Rig& r) {
   s.edited = true;
   s.manual = true;
   s.currentSlot = 77;
-  s.pendingBank = 5;  // not the bank number of slot 77 in either mode
-  s.pendingGroup = 0;
+  s.pendingBank = 5;  // not what slot 77 (no panel bank) would give
   const int16_t perf[P_COUNT] = {1, 1, 99, 3, 120, 5, 1, 1, 1, 2, 3, 7, 2, -7, 13, 66, 9, 0, 2, 0};
   for (int p = 0; p < P_COUNT; ++p) s.perf.v[p] = perf[p];
-  const int16_t set[S_COUNT] = {1, 1, 30, 1, 1, 4, 0, 120};
+  const int16_t set[S_COUNT] = {0, 1, 30, 1, 1, 4, 0, 120};
   for (int k = 0; k < S_COUNT; ++k) s.settings.v[k] = set[k];
   r.apply(messageCmd(LedMessage::None));  // marks the state for publishing
   r.skip(1);
@@ -86,7 +85,6 @@ void checkEqual(const CoreState& a, const CoreState& b, bool settings = true) {
   CHECK(a.manual == b.manual);
   CHECK(a.currentSlot == b.currentSlot);
   CHECK(a.pendingBank == b.pendingBank);
-  CHECK(a.pendingGroup == b.pendingGroup);
   for (int p = 0; p < P_COUNT; ++p) {
     INFO("perf " << p);
     CHECK(a.perf.v[p] == b.perf.v[p]);
@@ -112,7 +110,6 @@ void checkFirstRun(Rig& r) {
   CHECK_FALSE(s.edited);
   CHECK_FALSE(s.manual);
   CHECK(s.pendingBank == 1);
-  CHECK(s.pendingGroup == 0);
   const PerfSettings pd = specPerfDefaults();
   for (int p = 0; p < P_COUNT; ++p) {
     INFO("perf " << p);
@@ -130,7 +127,7 @@ void fixCrc(std::vector<uint8_t>& b) {
   for (int i = 0; i < 4; ++i) b[b.size() - 4 + static_cast<std::size_t>(i)] = static_cast<uint8_t>((c >> (8 * i)) & 0xFF);
 }
 StateBlob nonDefaultBlob() {
-  Rig a(48000.0, Mode::J60);
+  Rig a(48000.0);
   nonDefault(a);
   StateBlob blob;
   a.inst->saveState(blob);
@@ -139,7 +136,7 @@ StateBlob nonDefaultBlob() {
 }  // namespace
 
 TEST_CASE("AC-D1.1 every §4.7 field set to a non-default value survives saveState -> loadState", "[state]") {
-  Rig a(48000.0, Mode::J60);
+  Rig a(48000.0);
   nonDefault(a);
   StateBlob blob;
   a.inst->saveState(blob);
@@ -147,14 +144,13 @@ TEST_CASE("AC-D1.1 every §4.7 field set to a non-default value survives saveSta
   CHECK(std::string(blob.bytes.begin(), blob.bytes.begin() + 4) == "VJN6");
   CHECK(blob.bytes[4] == 1);
   CHECK(blob.bytes[5] == 0);
-  Rig b(48000.0, Mode::J60);
+  Rig b(48000.0);
   b.toBoundary();
   CHECK(b.inst->loadState(blob));
   b.skip(512);
   checkEqual(b.st(), a.st());
   CHECK(b.core().led().message == LedMessage::None);
   // the engine follows the loaded settings
-  CHECK(b.eng().mode() == Mode::J106);
   CHECK(b.eng().oversample() == 4);
   CHECK(b.inst->latencySamples() == Engine::latencyFor(4));
   // and a second round trip is byte-identical
@@ -163,23 +159,75 @@ TEST_CASE("AC-D1.1 every §4.7 field set to a non-default value survives saveSta
   b.inst->saveState(again);
   CHECK(again.bytes == blob.bytes);
   // panel transients are not saved
-  Rig c(48000.0, Mode::J106);
+  Rig c(48000.0);
   c.toBoundary();
   c.apply(Command::press(Button::Write));
   c.skip(1);
   StateBlob armed;
   c.inst->saveState(armed);
-  Rig d(48000.0, Mode::J106);
+  Rig d(48000.0);
   d.inst->loadState(armed);
   d.skip(512);
   CHECK_FALSE(d.core().writeArmed());
+}
+
+TEST_CASE("AC-D1.3 a state saved in the removed 106 mode opens in the one synth", "[state]") {
+  // v1 layout: the settings are the last 8 values before the CRC (mode first), the pending bank and group follow
+  // the slot, before the 20 performance values
+  const StateBlob base = nonDefaultBlob();
+  const std::size_t mode = base.bytes.size() - 4 - S_COUNT * 2;
+  const std::size_t pending = mode - P_COUNT * 2 - 2;
+  struct Case {
+    int slot, bank, group, expectBank;
+    const char* led;
+  };
+  for (const Case& c : {Case{73, 2, 1, 1, "  "}, Case{64, 8, 0, 1, "  "}, Case{42, 8, 0, 6, "62"}, Case{10, 3, 0, 3, "22"}}) {
+    INFO("slot " << c.slot << " bank " << c.bank << " group " << c.group);
+    StateBlob old = base;
+    old.bytes[mode] = 1;  // 106
+    old.bytes[pending - 1] = static_cast<uint8_t>(c.slot);
+    old.bytes[pending] = static_cast<uint8_t>(c.bank);
+    old.bytes[pending + 1] = static_cast<uint8_t>(c.group);
+    old.bytes[pending - 2] = 0;  // CLEAN, not Manual
+    fixCrc(old.bytes);
+    Rig r(48000.0);
+    r.toBoundary();
+    CHECK(r.inst->loadState(old));
+    r.skip(512);
+    CHECK(r.core().led().message == LedMessage::None);
+    CHECK(ledText(r) == c.led);
+    CHECK(r.st().settings.v[S_RESERVED0] == 0);
+    CHECK(r.st().settings.v[S_VARIATION] == 30);  // the other settings are kept
+    CHECK(r.st().currentSlot == c.slot);
+    CHECK(r.st().pendingBank == c.expectBank);
+    CHECK(r.st().edit == somePatch(300));  // patches are taken as they are
+    CHECK(r.st().bank[100].patch == somePatch(101));
+    CHECK(r.st().perf.v[P_KEY_MODE] == 1);  // stored, without effect
+    // it still plays, and saves as a state without the mode
+    r.testPatch();
+    r.st().perf.v[P_ARP_ON] = r.st().perf.v[P_HOLD] = 0;
+    r.toBoundary();
+    r.noteOn(60, 100, 8);
+    r.skip(64);
+    CHECK(countActive(r) >= 1);
+    StateBlob again;
+    r.inst->saveState(again);
+    CHECK(again.bytes[mode] == 0);
+    CHECK(again.bytes[pending + 1] == 0);
+  }
+  // any other mode value is still a corrupt state
+  StateBlob bad = base;
+  bad.bytes[mode] = 2;
+  fixCrc(bad.bytes);
+  Rig r(48000.0);
+  CHECK_FALSE(r.inst->loadState(bad));
 }
 
 TEST_CASE("AC-D1.2 corrupt blobs reset with rE; a newer version loads bank, buffers and performance; zero length",
           "[state]") {
   const StateBlob good = nonDefaultBlob();
   auto target = [] {
-    std::unique_ptr<Rig> r(new Rig(48000.0, Mode::J106));
+    std::unique_ptr<Rig> r(new Rig(48000.0));
     r->toBoundary();
     send(*r, Command::selectSlot(9, Source::Overlay));
     send(*r, Command::setPerf(P_VOLUME, 10, Source::Overlay));
@@ -234,7 +282,6 @@ TEST_CASE("AC-D1.2 corrupt blobs reset with rE; a newer version loads bank, buff
     checkFirstRun(*r);
     CHECK(r->core().led().message == LedMessage::Reset);
     CHECK(ledText(*r) == "rE");
-    CHECK(r->eng().mode() == Mode::J60);
   }
   }
   SECTION("a newer-version blob: bank, buffers and performance settings loaded; the rest ignored; no message") {
@@ -246,7 +293,7 @@ TEST_CASE("AC-D1.2 corrupt blobs reset with rE; a newer version loads bank, buff
     const SettingsValues before = r->st().settings;
     CHECK(r->inst->loadState(newer));
     r->skip(512);
-    Rig a(48000.0, Mode::J60);
+    Rig a(48000.0);
     nonDefault(a);
     checkEqual(r->st(), a.st(), false);
     for (int k = 0; k < S_COUNT; ++k) CHECK(r->st().settings.v[k] == before.v[k]);
@@ -279,7 +326,6 @@ TEST_CASE("AC-D6.1 empty storage: the R-D6 first-run state with the §4.2 and §
   CHECK_FALSE(s.edited);
   CHECK_FALSE(s.manual);
   CHECK(s.pendingBank == 1);
-  CHECK(s.pendingGroup == 0);
   const PerfSettings pd = specPerfDefaults();
   for (int p = 0; p < P_COUNT; ++p) CHECK(s.perf.v[p] == pd.v[p]);
   const SettingsValues sd = specSettingDefaults();
@@ -287,14 +333,14 @@ TEST_CASE("AC-D6.1 empty storage: the R-D6 first-run state with the §4.2 and §
   CHECK(std::string(s.led.text, 2) == "11");
   CHECK(s.led.message == LedMessage::None);
   // a reset to the first-run state (zero-length blob) gives the same
-  Rig r(48000.0, Mode::J106);
+  Rig r(48000.0);
   nonDefault(r);
   r.inst->loadState(StateBlob{});
   r.skip(512);
   checkFirstRun(r);
 }
 
-TEST_CASE("AC-D7.1 default bank: slots 1-9 play note 60 in both modes above -60 dBFS; names as §15.3", "[state]") {
+TEST_CASE("AC-D7.1 default bank: slots 1-9 play note 60 above -60 dBFS; names as §15.3", "[state]") {
   // v3.2: slots 1-56 the factory patches (11-78), 57 INIT, 58-65 the eight original patches, 66-128 INIT
   const char* names[9] = {"Strings 1", "Strings 2", "Strings 3", "Organ 1", "Organ 2", "Organ 3", "Brass", "Phase Brass",
                           "Piano 1"};
@@ -311,19 +357,17 @@ TEST_CASE("AC-D7.1 default bank: slots 1-9 play note 60 in both modes above -60 
       CHECK(def[i].patch != initPatch());
     }
   }
-  for (Mode m : {Mode::J60, Mode::J106}) {
-    for (int slot = 1; slot <= 9; ++slot) {
-      INFO((m == Mode::J106 ? "106" : "60") << " slot " << slot << " " << names[slot - 1]);
-      Rig r(48000.0, m);
-      r.toBoundary();
-      send(r, Command::selectSlot(slot, Source::Host));
-      REQUIRE(r.st().edit == def[slot - 1].patch);
-      r.toBoundary();
-      r.noteOn(60);
-      const Stereo s = r.render(36000);
-      const double pk = std::max(peakAbs(s.L), peakAbs(s.R));
-      CHECK(pk > 0.001);  // -60 dBFS
-    }
+  for (int slot = 1; slot <= 9; ++slot) {
+    INFO("slot " << slot << " " << names[slot - 1]);
+    Rig r(48000.0);
+    r.toBoundary();
+    send(r, Command::selectSlot(slot, Source::Host));
+    REQUIRE(r.st().edit == def[slot - 1].patch);
+    r.toBoundary();
+    r.noteOn(60);
+    const Stereo s = r.render(36000);
+    const double pk = std::max(peakAbs(s.L), peakAbs(s.R));
+    CHECK(pk > 0.001);  // -60 dBFS
   }
 }
 

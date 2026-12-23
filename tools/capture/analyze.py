@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Analyses recordings of the SPEC §15.4 measurement protocol (tools/capture/make_protocol.py).
 
-  python3 tools/capture/analyze.py --recording take.wav --mode 106 [-o results.csv]
+  python3 tools/capture/analyze.py --recording take.wav --mode 60 [-o results.csv]
       one continuous recording of the whole protocol file (or, with --row KEY, of one row's track);
       every track's sync click aligns the recording with the schedule.
   python3 tools/capture/analyze.py --steps-dir DIR --mode 60 [-o results.csv]
@@ -901,7 +901,7 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--recording", help="one WAV of the whole protocol (or of one row's track with --row)")
     src.add_argument("--steps-dir", help="directory of <step id>.wav files")
-    ap.add_argument("--mode", choices=P.MODES, default="106")
+    ap.add_argument("--mode", choices=P.MODES, default="60")
     ap.add_argument("--row", help="the recording holds only this row's track (e.g. envelope)")
     ap.add_argument("--start", type=float, help="time in the recording where the protocol (or --row track) "
                     "starts, instead of finding the sync click")

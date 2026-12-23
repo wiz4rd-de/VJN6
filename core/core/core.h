@@ -43,15 +43,13 @@ class Core {
   LedState led() const;
   uint64_t buttonLeds(uint64_t* blink = nullptr) const;
   bool writeArmed() const { return writeArmed_; }
-  bool ktArmed() const { return ktArmed_; }
   float lever() const { return static_cast<float>(lever_); }
   void applyNow(const Command& c);   // test helper: apply a command at the current position
   int64_t position() const { return engine_.now(); }
   uint32_t droppedEvents() const { return dropped_; }
 
   // slot display helpers (§2, §5.3)
-  static int bankOf(int slot, Mode m);    // 1..8 (106) or 1..7 (60); 0 = none
-  static int groupOf(int slot) { return (slot - 1) / 64; }
+  static int bankOf(int slot) { return slot <= 56 ? (slot - 1) / 8 + 1 : 0; }  // 1..7; 0 = none
   static int patchOf(int slot) { return (slot - 1) % 8 + 1; }
 
  private:
@@ -70,8 +68,6 @@ class Core {
     uint8_t msg[24]; // complete MIDI message when isMidi
   };
 
-  Mode mode() const { return st_.settings.v[S_MODE] == 1 ? Mode::J106 : Mode::J60; }
-  int midiFunction() const { return st_.perf.v[P_MIDI_FUNCTION]; }
   bool protect() const { return st_.perf.v[P_PROTECT] != 0; }
 
   void enqueuePending(const Pending& p);
@@ -80,15 +76,15 @@ class Core {
   void handleMidi(const uint8_t* m, int len, int port);
   void handleChannelMessage(const uint8_t* m, int len, int port);
   void handleSysex(const uint8_t* m, int len);
-  void handleCC(int cc, int v, uint32_t source);
+  void handleCC(int cc, int v);
 
   // state changes
-  bool setField(int f, int v, Origin o, bool transmit);
+  bool setField(int f, int v, Origin o);
   bool setPerf(int p, int v, Origin o);
   bool setSetting(int s, int v, Origin o);
   void setEditPatch(const Patch& p, Origin o);
   void setEditName(const Name& n);
-  void selectSlot(int slot, Origin o, bool fromPanelOrManager);
+  void selectSlot(int slot, Origin o);
   void doWrite(int target);
   void doManual();
   void recomputePendingBank();
@@ -96,28 +92,18 @@ class Core {
   void notice(NoticeKind k, int i = 0, int j = 0);
   void emit(const Event& e);
   void markDirty() { dirty_ = true; stateDirty_ = true; }
-  void cancelArming(bool write, bool kt);
+  void cancelArming();
   void slotChanged(int slot);
   void resetToFirstRun(bool withMessage);
   void applyBulk(Bulk& b);
   void applyParamMessage(int pp, int vv, Origin o);
-  bool externalFieldWrite(int f, int v, Origin o);
 
   // notes
   void noteOnFrom(uint32_t source, int note, int vel, bool fromKeyboard);
   void noteOffFrom(uint32_t source, int note, bool fromKeyboard);
   void updatePedal();
-  void updatePush();
   void updateLfoTrig();
   void releaseKeyboard();
-
-  // transmit (R-M3)
-  void tx(const uint8_t* bytes, int len);
-  void txRateLimited(int channel, const uint8_t* bytes, int len);
-  void flushRateLimited(bool force);
-  void txParamForField(int f);
-  void txDump(uint8_t type, int pp, const Patch& p);
-  bool canTx() const { return mode() == Mode::J106; }
 
   void publishSnapshot();
   void fillSnapshot(Snapshot& s) const;
@@ -130,23 +116,13 @@ class Core {
 
   // transient panel state (not saved)
   bool writeArmed_ = false;
-  bool ktArmed_ = false;
   LedMessage msg_ = LedMessage::None;
   int64_t msgEnd_ = 0;
   double lever_ = 0.0;
   bool leverDragging_ = false;
-  bool pushPanel_ = false, pushKey_ = false, pushMidi_ = false;
   bool trigPanel_ = false, trigKey_ = false, trigMidi_ = false;
   bool pedalMidi_ = false, pedalKey_ = false;
-  bool localPushSent_ = false;
   bool kbdNotes_[128] = {};
-
-  // rate-limited transmit channels: 0..0x11 SysEx params, 18 = pitch bend
-  static constexpr int kTxChannels = 19;
-  int64_t txLast_[kTxChannels];
-  bool txPending_[kTxChannels] = {};
-  uint8_t txBytes_[kTxChannels][8] = {};
-  uint8_t txLen_[kTxChannels] = {};
 
   // queues
   SpscQueue<Command> cmdQ_{4096};
