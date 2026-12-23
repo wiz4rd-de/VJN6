@@ -8,7 +8,6 @@ function state(over: Partial<CoreState> = {}): CoreState & { t: 'state' } {
   return {
     t: 'state',
     seq: 1,
-    mode: 0,
     edit: [0, 0, 0, 0, 0, 127, 0, 0, 0, 0, 127, 0, 0, 127, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0],
     name: 'INIT',
     stored: [0, 0, 0, 0, 0, 127, 0, 0, 0, 0, 127, 0, 0, 127, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0],
@@ -16,16 +15,13 @@ function state(over: Partial<CoreState> = {}): CoreState & { t: 'state' } {
     manual: false,
     slot: 1,
     pendingBank: 1,
-    pendingGroup: 0,
     perf: [0, 0, 32, 64, 0, 64, 0, 0, 0, 0, 1, 64, 1, 0, 64, 127, 1, 1, 3, 1],
     settings: [0, 2, 50, 0, 0, 2, 1, 0],
     led: { text: '11', dp: false, blink: false, message: 0 },
-    lit: [1, 4, 5, 16, 24],
+    lit: [1, 2, 8, 13],
     blinking: [],
     writeArmed: false,
-    ktArmed: false,
     lfoTrig: false,
-    push: false,
     lever: 0,
     latency: 34,
     bankVersion: 1,
@@ -43,7 +39,7 @@ describe('AC-K2.2 plugin build through the app model', () => {
     app.transport = fakeTransport(sent);
     const detach = app.keyboard.attach(window);
     app.handle([
-      { t: 'env', build: 'plugin', midiOutAvailable: true, sysexPermitted: true, midiAvailable: true },
+      { t: 'env', build: 'plugin', sysexPermitted: true, midiAvailable: true },
       state({ settings: [0, 2, 50, 0, 0, 2, 0, 0] }),
     ]);
     expect(app.env.build).toBe('plugin');
@@ -71,10 +67,10 @@ describe('app model', () => {
     app.handle([state({ seq: 3 })]); // no bank: kept
     expect(app.bank.length).toBe(128);
     app.started = true;
-    expect(app.ledOn(4)).toBe(true);
-    expect(app.ledOn(3)).toBe(false);
+    expect(app.ledOn(1)).toBe(true);
+    expect(app.ledOn(0)).toBe(false);
     app.started = false;
-    expect(app.ledOn(4)).toBe(false);
+    expect(app.ledOn(1)).toBe(false);
     app.started = true;
   });
 

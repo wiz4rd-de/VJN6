@@ -1,5 +1,5 @@
 // Web MIDI for the web build (§5.6, R-M1): enabled inputs are forwarded to the core as `midiIn`
-// messages (one port 1…15 per input), `midiOut` messages from the core go to the chosen output.
+// messages (one port 1…15 per input). Nothing is sent.
 
 import type { MidiPortInfo, UiMessage } from '../protocol';
 import type { DeviceChoices } from './storage';
@@ -24,7 +24,6 @@ export class WebMidi {
   private nextPort = 1;
   private attached = new Map<string, MIDIInput>();
   private disabled: Set<string>;
-  private outputId: string;
   /** Web MIDI was requested and its answer is still pending. */
   pending = false;
   available = false;
@@ -35,7 +34,6 @@ export class WebMidi {
     choices: DeviceChoices,
   ) {
     this.disabled = new Set(choices.disabledInputs);
-    this.outputId = choices.output;
   }
 
   /** Requests Web MIDI with SysEx (§5.7). Rejection or no support: MIDI not available. */
@@ -118,25 +116,8 @@ export class WebMidi {
     return out;
   }
 
-  outputs(): MidiPortInfo[] {
-    const out: MidiPortInfo[] = [];
-    this.access?.outputs.forEach((p) => {
-      if (p.state === 'connected') out.push({ id: p.id, name: p.name ?? p.id });
-    });
-    return out;
-  }
-
-  /** The chosen output id if it is connected, else "". */
-  output(): string {
-    return this.outputs().some((o) => o.id === this.outputId) ? this.outputId : '';
-  }
-
-  outputAvailable(): boolean {
-    return this.available && this.output() !== '';
-  }
-
   choices(): DeviceChoices {
-    return { disabledInputs: [...this.disabled], output: this.outputId };
+    return { disabledInputs: [...this.disabled] };
   }
 
   setInputEnabled(id: string, on: boolean): void {
@@ -144,24 +125,5 @@ export class WebMidi {
     else this.disabled.add(id);
     this.deps.persist(this.choices());
     this.refresh();
-  }
-
-  setOutput(id: string): void {
-    this.outputId = id;
-    this.deps.persist(this.choices());
-    this.deps.changed();
-  }
-
-  /** Sends one core `midiOut` message through the chosen output. */
-  sendOut(bytes: number[]): void {
-    if (!this.access || !this.outputId || bytes.length === 0) return;
-    if (bytes[0] === 0xf0 && !this.sysex) return;
-    const out = this.access.outputs.get(this.outputId);
-    if (!out || out.state !== 'connected') return;
-    try {
-      out.send(bytes);
-    } catch {
-      // a port that went away between the check and the send: dropped silently
-    }
   }
 }

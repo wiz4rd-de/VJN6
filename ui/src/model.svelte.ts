@@ -59,12 +59,9 @@ class AppModel {
   bank = $state.raw<BankEntry[]>([]);
   env = $state.raw<WebEnv>({
     build: 'web',
-    midiOutAvailable: false,
     sysexPermitted: false,
     midiAvailable: false,
     inputs: [],
-    outputs: [],
-    output: '',
     saveError: '',
   });
   /** Web: false until the first gesture (LED blank, button LEDs off, start card shown). */
@@ -90,10 +87,6 @@ class AppModel {
   private blinkStart = 0;
   private fileInput: HTMLInputElement | null = null;
 
-  get is106(): boolean {
-    return this.core?.mode === 1;
-  }
-
   get isDesktop(): boolean {
     return this.transport?.kind === 'desktop';
   }
@@ -102,7 +95,7 @@ class AppModel {
 
   boot(): void {
     if (hasJuceBackend()) {
-      // until the host's `env` arrives: a desktop build whose MIDI output is not known yet
+      // until the host's `env` arrives: assume the desktop build
       this.env = { ...this.env, build: 'standalone', midiAvailable: true, sysexPermitted: true };
       this.transport = new DesktopTransport();
       this.transport.connect((msgs) => this.handle(msgs));
@@ -120,7 +113,7 @@ class AppModel {
     }
     this.keyboard.attach(window);
     window.addEventListener('keydown', (e) => this.onShortcutKey(e));
-    // Window blur / editor close release keyboard notes, LFO TRIG, push and the lever (R-K2, F-13).
+    // Window blur / editor close release keyboard notes, LFO TRIG and the lever (R-K2, F-13).
     const releaseAll = () => this.send({ t: 'releaseAll' });
     window.addEventListener('blur', releaseAll);
     window.addEventListener('pagehide', releaseAll);
@@ -189,8 +182,6 @@ class AppModel {
           if (rest.saveError) this.status = rest.saveError;
           break;
         }
-        case 'midiOut':
-          break; // the web transport forwards these before they reach the UI
       }
     }
   }

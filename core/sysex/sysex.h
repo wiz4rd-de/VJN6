@@ -24,7 +24,7 @@ inline uint8_t encodeSw1(const Patch& p) {
   if (ch == 0) {
     b |= 1u << 5;
   } else if (ch == 1 || ch == 3) {
-    b |= 1u << 6;  // I+II (60 only) is exported as Chorus I
+    b |= 1u << 6;  // I+II is exported as Chorus I
   }
   return b;
 }
@@ -32,7 +32,7 @@ inline uint8_t encodeSw1(const Patch& p) {
 // sw2: PWM MANUAL (0), VCF inverted (1), VCA GATE (2), HPF reversed (3-4).
 inline uint8_t encodeSw2(const Patch& p) {
   uint8_t b = 0;
-  if (eff(p, W_PWM_SRC) != 0) b |= 1u;  // ENV (60 only) is exported as MANUAL
+  if (eff(p, W_PWM_SRC) != 0) b |= 1u;  // ENV is exported as MANUAL
   if (eff(p, W_VCF_POL)) b |= 1u << 1;
   if (eff(p, W_VCA_MODE)) b |= 1u << 2;
   const int hpf = eff(p, W_HPF);
@@ -92,14 +92,6 @@ inline void applyDump(Patch& p, const uint8_t* m) {
   applySw1(p, m[21]);
   applySw2(p, m[22]);
   p.v[W_SUB] = 1;
-}
-
-// SysEx parameter number for a patch field (106 transmit); -1 for W3 (no SysEx form).
-inline int paramFor(int field) {
-  if (field < kNumSliders) return field;
-  if (field == W_SUB) return -1;
-  if (field == W_RANGE || field == W_PULSE || field == W_SAW || field == W_CHORUS) return 0x10;
-  return 0x11;
 }
 
 }  // namespace vjn6::sysex

@@ -30,7 +30,7 @@ int ccValue(int f, int v) {
   }
 }
 
-// Values every path can express: sliders 0-127, switches in their 106 range (W3 reads 1 in 106 mode).
+// Values every path can express: sliders 0-127, switches in their 106 range (W3 = 1).
 int drawValue(std::mt19937& rng, int f) {
   const uint32_t r = rng();
   if (f < vjn6::kNumSliders) return static_cast<int>(r % 128u);
@@ -69,7 +69,7 @@ struct Path {
   int fieldEvents = 0;
 };
 
-void runFivePaths(bool mode106) {
+void runFivePaths() {
   std::array<Path, 5> paths;
   for (auto& p : paths) {
     p.proc = makeProcessor();
@@ -80,7 +80,6 @@ void runFivePaths(bool mode106) {
     p.proc->eventObserver = [counter](const vjn6::Event& e) {
       if (e.type == vjn6::EventType::FieldChanged) ++*counter;
     };
-    if (mode106) p.proc->postCommand(vjn6::Command::setSetting(vjn6::S_MODE, 1));
     p.host->run(2);
     p.fieldEvents = 0;
     p.listener->reset();
@@ -136,15 +135,11 @@ void runFivePaths(bool mode106) {
 }
 }  // namespace
 
-TEST_CASE("AC-S1.1 command, panel, SysEx, CC and host parameter give identical state, one event per change (60)",
+TEST_CASE("AC-S1.1 command, panel, SysEx, CC and host parameter give identical state, one event per change",
           "[AC-S1.1]") {
-  runFivePaths(false);
+  runFivePaths();
 }
 
-TEST_CASE("AC-S1.1 command, panel, SysEx, CC and host parameter give identical state, one event per change (106)",
-          "[AC-S1.1]") {
-  runFivePaths(true);
-}
 
 namespace {
 void checkSlotSelection(const std::function<void(VJN6AudioProcessor&)>& select, int slot, bool hostOrigin) {
@@ -179,7 +174,7 @@ void checkSlotSelection(const std::function<void(VJN6AudioProcessor&)>& select, 
   }
   CHECK(listener.total() == changed);
   CHECK(fieldEvents == changed);                    // nothing re-applied to the core
-  CHECK(hostEvents == (hostOrigin ? changed : 0));  // host programs act as host (no transmit)
+  CHECK(hostEvents == (hostOrigin ? changed : 0));  // host programs act as host
 }
 }  // namespace
 
@@ -226,30 +221,3 @@ TEST_CASE("Host writes are applied once and never reported back (R-S3)", "[R-S3]
   CHECK(events == 50);
 }
 
-TEST_CASE("R-M3 plugin: panel edits in 106 mode go to the host's MIDI output; host automation does not", "[R-M3]") {
-  auto p = makeProcessor();
-  TestHost host(*p);
-  p->handleUiMessage(R"({"t":"setting","s":0,"v":1})");
-  host.run(2);
-  p->handleUiMessage(R"({"t":"field","f":5,"v":50})");
-  int found = 0;
-  // the event reaches processBlock's MIDI output through the consumer within a few blocks
-  for (int b = 0; b < 6; ++b) {
-    host.step();
-    for (const auto meta : host.outMidi) {
-      const std::vector<uint8_t> m(meta.data, meta.data + meta.numBytes);
-      if (m == std::vector<uint8_t>{0xF0, 0x41, 0x32, 0x00, 0x05, 50, 0xF7}) ++found;
-    }
-  }
-  CHECK(found == 1);
-
-  auto& hp = p->hostParam(vjn6::B_VCF_FREQ);
-  hp.parameter().setValue(hp.normalisedFor(90));
-  int out = 0;
-  for (int b = 0; b < 6; ++b) {
-    host.step();
-    out += host.outMidi.getNumEvents();
-  }
-  CHECK(out == 0);
-  CHECK(snapshotOf(*p)->edit.v[vjn6::B_VCF_FREQ] == 90);
-}

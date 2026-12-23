@@ -100,7 +100,6 @@ void firstRunState(CoreState& s, bool keyboardPlayDefault) {
   s.manual = false;
   s.currentSlot = 1;
   s.pendingBank = 1;
-  s.pendingGroup = 0;
   s.perf = PerfSettings{};
   s.settings = SettingsValues{};
   s.settings.v[S_KBD_PLAY] = keyboardPlayDefault ? 1 : 0;
@@ -133,7 +132,7 @@ std::vector<uint8_t> encodeState(const CoreState& s) {
   b.push_back(static_cast<uint8_t>((s.edited ? 1 : 0) | (s.manual ? 2 : 0)));
   b.push_back(static_cast<uint8_t>(s.currentSlot));
   b.push_back(static_cast<uint8_t>(s.pendingBank));
-  b.push_back(static_cast<uint8_t>(s.pendingGroup));
+  b.push_back(0);
   for (int p = 0; p < P_COUNT; ++p) putU16(b, s.perf.v[p] & 0xFFFF);
   for (int p = 0; p < S_COUNT; ++p) putU16(b, s.settings.v[p] & 0xFFFF);
   putU32(b, crc32(b.data(), b.size()));
@@ -165,10 +164,14 @@ BlobResult decodeState(const uint8_t* data, std::size_t len, CoreState& out) {
   s.manual = (flags & 2) != 0;
   s.currentSlot = r.u8();
   s.pendingBank = r.u8();
-  s.pendingGroup = r.u8();
+  const int group = r.u8();  // always 0 since the 106 mode was removed
   if (s.currentSlot < 1 || s.currentSlot > kNumSlots || s.pendingBank < 1 || s.pendingBank > 8 ||
-      s.pendingGroup < 0 || s.pendingGroup > 1)
+      group > 1)
     r.ok = false;
+  if (s.pendingBank == 8 || group == 1) {
+    // only the removed 106 mode could select these; the panel shows the current slot's bank instead (§4.7)
+    s.pendingBank = s.currentSlot <= 56 ? (s.currentSlot - 1) / 8 + 1 : 1;
+  }
   for (int p = 0; p < P_COUNT; ++p) {
     const int v = r.s16();
     int lo, hi;
@@ -179,6 +182,7 @@ BlobResult decodeState(const uint8_t* data, std::size_t len, CoreState& out) {
   SettingsValues set;
   for (int p = 0; p < S_COUNT; ++p) {
     const int v = r.s16();
+    if (p == S_RESERVED0 && v == 1) continue;  // saved in the removed 106 mode: opens as the one synth
     int lo, hi;
     settingRange(p, lo, hi);
     if (v < lo || v > hi) r.ok = false;

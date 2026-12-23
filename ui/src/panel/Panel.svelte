@@ -1,22 +1,17 @@
 <script lang="ts">
-  // The front panel (§5.2, §11): 1400 × 560 logical px, both skins on one geometry.
-  import { app } from '../model.svelte';
+  // The front panel (§5.2, §11): 1400 × 560 logical px, one skin.
   import LedDisplay from '../led/LedDisplay.svelte';
-  import { headerText, skinFor } from '../skins/skins';
+  import { headerText, SKIN as skin } from '../skins/skins';
   import Knob from './Knob.svelte';
-  import { BOXES, CANVAS_H, CANVAS_W, CONTROLS, HEADER_H, inMode, TEXTS } from './layout';
+  import { BOXES, CANVAS_H, CANVAS_W, CONTROLS, HEADER_H, TEXTS } from './layout';
   import HeaderButtons from './HeaderButtons.svelte';
   import Lever from './Lever.svelte';
   import PanelButton from './PanelButton.svelte';
   import Slider from './Slider.svelte';
   import Switch from './Switch.svelte';
 
-  const is106 = $derived(app.is106);
-  const skin = $derived(skinFor(is106));
-  const controls = $derived(CONTROLS.filter((c) => inMode(c.modes, is106)));
-  const texts = $derived(TEXTS.filter((t) => inMode(t.modes, is106)));
 
-  // flat vector wood grain for the 60's end cheeks (§11)
+  // flat vector wood grain for the end cheeks (§11)
   const grain = Array.from({ length: 9 }, (_, i) => {
     const x = 2 + i * 1.2;
     const w = 0.6 + (i % 3) * 0.25;
@@ -32,21 +27,16 @@
 <div
   class="panel"
   data-testid="panel"
-  data-mode={is106 ? '106' : '60'}
   style="width:{CANVAS_W}px; height:{CANVAS_H}px; background:{skin.panel}"
 >
   <svg class="decor" width={CANVAS_W} height={CANVAS_H} viewBox="0 0 {CANVAS_W} {CANVAS_H}" aria-hidden="true">
     {#each [0, CANVAS_W - 12] as cx (cx)}
-      {#if skin.cheek === 'wood'}
-        <rect x={cx} y="0" width="12" height={CANVAS_H} fill="var(--wood)" />
-        <g transform="translate({cx} 0)">
-          {#each grain as g, gi (gi)}
-            <path d={g.d} fill="none" stroke="rgba(0,0,0,0.28)" stroke-width={g.w} />
-          {/each}
-        </g>
-      {:else}
-        <rect x={cx} y="0" width="12" height={CANVAS_H} fill="#0B0B0C" />
-      {/if}
+      <rect x={cx} y="0" width="12" height={CANVAS_H} fill="var(--wood)" />
+      <g transform="translate({cx} 0)">
+        {#each grain as g, gi (gi)}
+          <path d={g.d} fill="none" stroke="rgba(0,0,0,0.28)" stroke-width={g.w} />
+        {/each}
+      </g>
     {/each}
     <line x1="20" x2={CANVAS_W - 20} y1="40" y2="40" stroke={skin.dim} stroke-opacity="0.35" stroke-width="1" />
     {#each BOXES as b (b.id)}
@@ -73,7 +63,7 @@
     {/each}
   </svg>
 
-  {#each texts as t (t.id)}
+  {#each TEXTS as t (t.id)}
     {#if t.kind === 'wordmark'}
       <div class="wordmark" style="left:{t.x - 26}px; top:{t.y}px" aria-hidden="true">{t.text}</div>
     {:else}
@@ -88,19 +78,18 @@
       </div>
     {/if}
   {/each}
-  <div class="badge" data-testid="mode-badge" style="left:{1334}px; top:{500}px">{is106 ? '106' : '60'}</div>
 
-  {#each controls as c (c.kind + ':' + c.id)}
-    {#if c.kind === 'slider' || c.kind === 'hpfSlider'}
-      <Slider def={c} {is106} />
+  {#each CONTROLS as c (c.kind + ':' + c.id)}
+    {#if c.kind === 'slider'}
+      <Slider def={c} />
     {:else if c.kind === 'knob'}
-      <Knob def={c} {is106} />
+      <Knob def={c} />
     {:else if c.kind === 'switch'}
-      <Switch def={c} {is106} />
+      <Switch def={c} />
     {:else if c.kind === 'button'}
-      <PanelButton def={c} {is106} />
+      <PanelButton def={c} />
     {:else if c.kind === 'lever'}
-      <Lever def={c} {is106} />
+      <Lever def={c} />
     {:else if c.kind === 'led'}
       <LedDisplay x={c.x} y={c.y} />
     {/if}
@@ -148,21 +137,6 @@
     font-size: 21px;
     line-height: 26px;
     letter-spacing: 0.04em;
-    color: var(--legend);
-    pointer-events: none;
-  }
-  .badge {
-    position: absolute;
-    width: 40px;
-    height: 22px;
-    box-sizing: border-box;
-    border: 1.5px solid var(--legend);
-    border-radius: 4px;
-    text-align: center;
-    font-family: 'Oswald', sans-serif;
-    font-weight: 500;
-    font-size: 14px;
-    line-height: 19px;
     color: var(--legend);
     pointer-events: none;
   }

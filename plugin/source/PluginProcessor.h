@@ -27,16 +27,11 @@
 
 namespace vjn6plugin {
 
-// Services only the standalone app provides (devices and the chosen MIDI output, §5.6).
+// Services only the standalone app provides (the device dialog, §5.6).
 class StandaloneServices {
  public:
   virtual ~StandaloneServices() = default;
   virtual void openDeviceDialog() = 0;
-  virtual void chooseMidiOutput(const juce::String& idOrName) = 0;
-  virtual void sendMidiOut(const uint8_t* bytes, int len) = 0;  // message thread
-  virtual juce::Array<juce::var> midiOutputs() = 0;            // [{id, name}]
-  virtual juce::String selectedMidiOutput() = 0;               // id or ""
-  virtual bool midiOutputOpen() = 0;
 };
 
 class VJN6AudioProcessor final : public juce::AudioProcessor, private HostWriteListener, private juce::Timer {
@@ -154,15 +149,12 @@ class VJN6AudioProcessor final : public juce::AudioProcessor, private HostWriteL
   std::array<bool, kNumHostParams> gestureActive_{};
   std::array<double, kNumHostParams> gestureEndDue_{};
   bool programChanged_ = false, namesDirty_ = false, stateChanged_ = false, programAnnounced_ = false;
-  bool paramInfoChanged_ = false;  // the mode changed: value strings differ (§4.8, v3.2 C-4)
-  std::atomic<int> mode_{0};       // active mode for the host value strings: 0 = 60, 1 = 106
 
   // rendering
   std::atomic<bool> rendering_{false};
   std::atomic<double> lastDeviceRenderMs_{-1.0e12};
   std::atomic<bool> fallbackEnabled_{true};
   std::vector<float> scratchL_, scratchR_;
-  vjn6::SpscQueue<MidiMsg> midiOutFifo_{1024};
   vjn6::SpscQueue<MidiMsg> midiInFifo_{1024};
   std::mutex midiInMutex_;
   double fallbackLastMs_ = 0.0;

@@ -43,7 +43,6 @@ std::unique_ptr<vjn6::CoreState> stateFromSnapshot(const vjn6::Snapshot& s) {
   st->manual = s.manual;
   st->currentSlot = s.currentSlot;
   st->pendingBank = s.pendingBank;
-  st->pendingGroup = s.pendingGroup;
   st->perf = s.perf;
   st->settings = s.settings;
   return st;
@@ -91,10 +90,9 @@ VJN6AudioProcessor::VJN6AudioProcessor()
   vjn6::firstRunState(*first, isStandalone());
   auto snap = std::make_unique<vjn6::Snapshot>();
   inst_->snapshot(*snap);
-  mode_.store(snap->settings.v[vjn6::S_MODE] == 1 ? 1 : 0);
   for (int i = 0; i < kNumHostParams; ++i) {
     NativeParam* access = nullptr;
-    auto p = createHostParameter(i, nativeOf(i, first->edit, first->perf), *this, access, mode_);
+    auto p = createHostParameter(i, nativeOf(i, first->edit, first->perf), *this, access);
     access_[static_cast<size_t>(i)] = access;
     hostValues_[static_cast<size_t>(i)].store(nativeOf(i, snap->edit, snap->perf));
     lastWriterIsPlugin_[static_cast<size_t>(i)].store(false);
@@ -186,9 +184,6 @@ void VJN6AudioProcessor::fallbackTick(double now) {
   fallbackLastMs_ = now;
   if (!tryAcquireRender()) return;
   beforeRender();
-  MidiMsg m;
-  while (midiOutFifo_.pop(m)) {
-  }  // nobody processes: MIDI output for the host is dropped (R-M3)
   const int chunk = static_cast<int>(scratchL_.size());
   while (n > 0 && !isRenderingFromDevice()) {
     const int k = n < chunk ? n : chunk;
@@ -258,8 +253,6 @@ void VJN6AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
   }
   releaseRender();
   midi.clear();
-  MidiMsg m;
-  while (midiOutFifo_.pop(m)) midi.addEvent(m.data, m.len, 0);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -341,11 +334,9 @@ void VJN6AudioProcessor::setStateInformation(const void* data, int sizeInBytes) 
     std::lock_guard<std::mutex> lock(namesMutex_);
     for (int s = 0; s < vjn6::kNumSlots; ++s) programNames_[static_cast<size_t>(s)] = juce::String(st->bank[s].name.s);
   }
-  const int newMode = st->settings.v[vjn6::S_MODE] == 1 ? 1 : 0;
-  const bool modeChanged = mode_.exchange(newMode) != newMode;
   syncParametersFromState(st->edit, st->perf, true);
   if (!isRenderingFromDevice()) pumpCore(static_cast<int>(inst_->sampleRate() * 0.005) + 1);
-  updateHostDisplay(ChangeDetails().withProgramChanged(true).withParameterInfoChanged(modeChanged));
+  updateHostDisplay(ChangeDetails().withProgramChanged(true));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -372,7 +363,7 @@ void VJN6AudioProcessor::injectMidi(const uint8_t* bytes, int len) {
 
 void VJN6AudioProcessor::pollNow() {
   std::vector<std::string> out;
-  programChanged_ = namesDirty_ = stateChanged_ = paramInfoChanged_ = false;
+  programChanged_ = namesDirty_ = stateChanged_ = false;
   bridge_->poll(out);
   if (!programAnnounced_) {
     // tell the wrapper the current program once it listens (AU present preset, VST3 program list)
@@ -380,11 +371,10 @@ void VJN6AudioProcessor::pollNow() {
     programChanged_ = true;
   }
   if (namesDirty_) refreshProgramNames();
-  if (programChanged_ || stateChanged_ || paramInfoChanged_)
+  if (programChanged_ || stateChanged_)
     updateHostDisplay(ChangeDetails()
                           .withProgramChanged(programChanged_)
-                          .withNonParameterStateChanged(stateChanged_)
-                          .withParameterInfoChanged(paramInfoChanged_));
+                          .withNonParameterStateChanged(stateChanged_));
 
   const double now = nowMs();
   for (int i = 0; i < kNumHostParams; ++i) {
@@ -425,15 +415,11 @@ void VJN6AudioProcessor::handleEvent(const vjn6::Event& e) {
     case vjn6::EventType::PerfChanged: {
       const int idx = hostIndexForPerf(e.a);
       if (idx >= 0) onParameterEvent(idx, e.i, static_cast<vjn6::Origin>(e.b));
-      else stateChanged_ = true;  // volume, MIDI channel/omni/function, protect: state only
+      else stateChanged_ = true;  // volume, MIDI channel/omni, protect: state only
       break;
     }
     case vjn6::EventType::SettingChanged:
       stateChanged_ = true;
-      if (e.a == vjn6::S_MODE) {
-        mode_.store(e.i == 1 ? 1 : 0);
-        paramInfoChanged_ = true;  // p_vca_level shows a different string in each mode
-      }
       if (e.a == vjn6::S_ZOOM && onZoomChanged) onZoomChanged(e.i);
       break;
     case vjn6::EventType::SlotChanged:
@@ -444,14 +430,6 @@ void VJN6AudioProcessor::handleEvent(const vjn6::Event& e) {
       currentProgram_.store(e.i - 1);
       programChanged_ = true;
       break;
-    case vjn6::EventType::MidiOut: {
-      MidiMsg m;
-      m.len = e.len <= 24 ? e.len : 24;
-      std::memcpy(m.data, e.data, m.len);
-      midiOutFifo_.push(m);
-      if (services_ != nullptr) services_->sendMidiOut(m.data, m.len);
-      break;
-    }
     case vjn6::EventType::StateDirty:
       if (store_ != nullptr) store_->markDirty(nowMs());
       break;
@@ -545,20 +523,9 @@ std::string VJN6AudioProcessor::envJson() {
   auto* env = new juce::DynamicObject();
   env->setProperty("t", "env");
   env->setProperty("build", isStandalone() ? "standalone" : "plugin");
-  juce::Array<juce::var> outputs;
-  juce::String selected;
-  bool outAvailable = !isStandalone();  // plugin: the host's MIDI output
-  if (services_ != nullptr) {
-    outputs = services_->midiOutputs();
-    selected = services_->selectedMidiOutput();
-    outAvailable = services_->midiOutputOpen();
-  }
-  env->setProperty("midiOutAvailable", outAvailable);
   env->setProperty("sysexPermitted", true);
   env->setProperty("midiAvailable", true);
   env->setProperty("inputs", juce::Array<juce::var>());
-  env->setProperty("outputs", outputs);
-  env->setProperty("output", selected);
   env->setProperty("saveError", saveError_.isEmpty() ? juce::String() : "Could not save state: " + saveError_);
   return juce::JSON::toString(juce::var(env), juce::JSON::FormatOptions{}.withSpacing(juce::JSON::Spacing::none))
       .toStdString();
@@ -595,14 +562,6 @@ void VJN6AudioProcessor::handleUiMessage(const juce::String& json) {
   }
   if (t == "openDevices") {
     if (services_ != nullptr) services_->openDeviceDialog();
-    return;
-  }
-  if (t == "midiOutput") {
-    if (services_ != nullptr) {
-      const auto choice = msg.hasProperty("id") ? msg["id"].toString() : msg.getProperty("name", juce::var()).toString();
-      services_->chooseMidiOutput(choice);
-      envPending_ = uiReady_;
-    }
     return;
   }
   if (t == "gesture") {

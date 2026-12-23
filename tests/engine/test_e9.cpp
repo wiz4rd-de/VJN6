@@ -21,8 +21,8 @@ std::vector<double> noise(std::size_t n, double r, uint32_t seed) {
 struct Traj {
   std::vector<double> t, dL, dR;
 };
-Traj measureDelays(Mode m, int chorus, double fs, double seconds, long spacing) {
-  Rig r(fs, m, 2);
+Traj measureDelays(int chorus, double fs, double seconds, long spacing) {
+  Rig r(fs, 2);
   r.testPatch();
   r.st().edit.v[W_CHORUS] = static_cast<uint8_t>(chorus);
   r.st().settings.v[S_CHORUS_NOISE] = 0;
@@ -78,19 +78,17 @@ double lp5(double f, double fr, double f1, double q1, double f2, double q2) {
 
 TEST_CASE("AC-E9.1 BBD delay trajectories", "[engine][E9]") {
   struct Case {
-    Mode m;
     int chorus;
     double centre, swing, rate, rateTol, swingTol;
     bool antiPhase;
   } cases[] = {
-      {Mode::J60, 1, 3.3, 1.9, 0.513, 0.01, 0.1, true},  {Mode::J60, 2, 3.3, 1.9, 0.863, 0.01, 0.1, true},
-      {Mode::J106, 1, 3.3, 1.9, 0.513, 0.01, 0.1, true}, {Mode::J106, 2, 3.3, 1.9, 0.863, 0.01, 0.1, true},
-      {Mode::J60, 3, 3.4, 0.2, 9.5, 0.02, 0.05, false},
+      {1, 3.3, 1.9, 0.513, 0.01, 0.1, true},  {2, 3.3, 1.9, 0.863, 0.01, 0.1, true},
+      {3, 3.4, 0.2, 9.5, 0.02, 0.05, false},
   };
   for (const Case& c : cases) {
     const double fs = 48000.0;
     const bool fast = c.chorus == 3;
-    const Traj tr = measureDelays(c.m, c.chorus, fs, fast ? 2.0 : 8.0, fast ? 240 : 960);
+    const Traj tr = measureDelays(c.chorus, fs, fast ? 2.0 : 8.0, fast ? 240 : 960);
     REQUIRE(tr.dL.size() > 20);
     double lo = 1e9, hi = -1e9, mean = 0;
     for (double d : tr.dL) {
@@ -102,7 +100,7 @@ TEST_CASE("AC-E9.1 BBD delay trajectories", "[engine][E9]") {
     const double centre = 0.5 * (lo + hi), swing = 0.5 * (hi - lo);
     const double rate = trajRate(tr.t, tr.dL);
     const double corr = correlation(tr.dL, tr.dR);
-    INFO("chorus " << c.chorus << " mode " << (c.m == Mode::J106 ? 106 : 60) << " centre " << centre << " swing "
+    INFO("chorus " << c.chorus << " centre " << centre << " swing "
                    << swing << " rate " << rate << " L/R corr " << corr);
     CHECK(std::fabs(centre - c.centre) <= 0.1);
     CHECK(std::fabs(swing - c.swing) <= c.swingTol);
@@ -114,7 +112,7 @@ TEST_CASE("AC-E9.1 BBD delay trajectories", "[engine][E9]") {
 
 TEST_CASE("AC-E9.2 chorus I wet-path response", "[engine][E9]") {
   const double fs = 96000.0;
-  Rig r(fs, Mode::J60, 2);
+  Rig r(fs, 2);
   r.testPatch();
   r.st().edit.v[W_CHORUS] = 1;
   r.st().settings.v[S_CHORUS_NOISE] = 0;
@@ -179,7 +177,7 @@ TEST_CASE("AC-E9.3 chorus noise levels", "[engine][E9]") {
   } cases[] = {{0, 2, 0}, {1, 2, -57.0}, {1, 1, -63.0}, {1, 0, 0}};
   for (const Case& c : cases) {
     const double fs = 48000.0;
-    Rig r(fs, Mode::J60, 2);
+    Rig r(fs, 2);
     r.testPatch();
     r.st().edit.v[W_CHORUS] = static_cast<uint8_t>(c.chorus);
     r.st().settings.v[S_CHORUS_NOISE] = static_cast<int16_t>(c.noise);
@@ -205,7 +203,7 @@ TEST_CASE("AC-E9.4 dry level unchanged and wet/dry ratio 1.46", "[engine][E9]") 
   std::vector<double> sine(static_cast<std::size_t>(n));
   for (long i = 0; i < n; ++i) sine[static_cast<std::size_t>(i)] = 0.3 * std::sin(2.0 * kPi * 200.0 * i / fs);
   auto run = [&](int chorus, bool muteDry, std::vector<double>* wetOut) {
-    Rig r(fs, Mode::J60, 2);
+    Rig r(fs, 2);
     r.testPatch();
     r.st().edit.v[W_CHORUS] = static_cast<uint8_t>(chorus);
     r.st().settings.v[S_CHORUS_NOISE] = 0;
@@ -242,7 +240,7 @@ TEST_CASE("AC-E9.4 dry level unchanged and wet/dry ratio 1.46", "[engine][E9]") 
 TEST_CASE("AC-E9.5 switching the chorus on clears the delay lines; mono", "[engine][E9]") {
   const double fs = 48000.0;
   {
-    Rig r(fs, Mode::J60, 2);
+    Rig r(fs, 2);
     r.testPatch();
     r.st().edit.v[W_CHORUS] = 1;
     r.st().settings.v[S_CHORUS_NOISE] = 0;
@@ -267,7 +265,7 @@ TEST_CASE("AC-E9.5 switching the chorus on clears the delay lines; mono", "[engi
   }
   {
     auto run = [&](bool mono) {
-      Rig r(fs, Mode::J60, 2);
+      Rig r(fs, 2);
       r.testPatch();
       r.st().edit.v[W_CHORUS] = 1;
       r.st().settings.v[S_MONO] = mono ? 1 : 0;

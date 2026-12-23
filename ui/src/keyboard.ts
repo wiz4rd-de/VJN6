@@ -1,5 +1,5 @@
 // Computer keyboard (§7.6, R-K1/R-K2). Keys are matched by KeyboardEvent.code (physical position),
-// never by character. These keys are not panel input; notes, pedal, lever and push go to the core
+// never by character. These keys are not panel input; notes, pedal, lever and LFO TRIG go to the core
 // with the keyboard as their source.
 
 import { Setting, type UiMessage } from './protocol';
@@ -65,7 +65,7 @@ export class ComputerKeyboard {
   private held = new Map<string, number>(); // code -> note sent at key-down
   private pedalDown = false;
   private leverKeys: string[] = []; // Digit1 / Digit2 in press order
-  private pushDown = false;
+  private trigDown = false;
   private doc: Document | null = null;
   base = DEFAULT_BASE;
   velocity = DEFAULT_VELOCITY;
@@ -162,9 +162,9 @@ export class ComputerKeyboard {
         }
         return;
       case 'Digit3':
-        if (!this.pushDown) {
-          this.pushDown = true;
-          this.host.send({ t: 'push', on: true });
+        if (!this.trigDown) {
+          this.trigDown = true;
+          this.host.send({ t: 'trig', on: true });
         }
         return;
     }
@@ -186,9 +186,9 @@ export class ComputerKeyboard {
       this.leverKeys = this.leverKeys.filter((k) => k !== code);
       this.sendLever();
     }
-    if (code === 'Digit3' && this.pushDown) {
-      this.pushDown = false;
-      this.host.send({ t: 'push', on: false });
+    if (code === 'Digit3' && this.trigDown) {
+      this.trigDown = false;
+      this.host.send({ t: 'trig', on: false });
     }
     if (this.play && isMappedKey(code) && !this.textFieldFocused(e) && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault(); // e.g. Space must not activate a focused button while it is the pedal
@@ -201,7 +201,7 @@ export class ComputerKeyboard {
     this.host.send({ t: 'lever', v, drag: false, src: 'keyboard' });
   }
 
-  /** Releases every key-held note, the pedal, the lever and push (blur, play off, text focus, close). */
+  /** Releases every key-held note, the pedal, the lever and LFO TRIG (blur, play off, text focus, close). */
   releaseAll(): void {
     for (const n of this.held.values()) this.host.send({ t: 'note', n, vel: 0 });
     this.held.clear();
@@ -213,9 +213,9 @@ export class ComputerKeyboard {
       this.leverKeys = [];
       this.sendLever();
     }
-    if (this.pushDown) {
-      this.pushDown = false;
-      this.host.send({ t: 'push', on: false });
+    if (this.trigDown) {
+      this.trigDown = false;
+      this.host.send({ t: 'trig', on: false });
     }
   }
 

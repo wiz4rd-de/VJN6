@@ -11,7 +11,6 @@
 namespace vjn6 {
 
 struct Settings {
-  Mode mode = Mode::J60;
   Noise chorusNoise = Noise::Original;
   int variationPct = 50;
   bool velocityToVca = false;
@@ -29,17 +28,12 @@ enum class Source : uint8_t {
 };
 
 enum class Button : uint8_t {
-  Range = 0,      // b = 0 16', 1 8', 2 4'
-  Pulse, Saw, Sub,
-  ChorusOff,      // 106 radio
-  ChorusI, ChorusII,  // 60 toggles, 106 radio
+  Pulse = 0, Saw, Sub,
+  ChorusOff, ChorusI, ChorusII,
   Portamento, Hold, ArpOn,
-  Bank,           // b = 1..8
-  Group,          // b = 0 A, 1 B
+  Bank,           // b = 1..5
   PatchBtn,       // b = 1..8
   Manual, Write,
-  Poly1, Poly2,
-  KeyTranspose,
   LfoTrig,        // momentary: Press / Release
 };
 
@@ -50,8 +44,8 @@ enum class CommandType : uint8_t {
   SetSetting,     // a = setting, i = value
   Press,          // a = Button, b = index, flags bit0 = shift (combination press)
   Release,        // a = Button (LfoTrig)
-  Lever,          // f = -1..1, flags bit0 = drag active (mouse), bit1 = push held, bit2 = push valid
-  Push,           // b = 1 held / 0 released (keyboard key 3: lever push in 106, LFO TRIG in 60)
+  Lever,          // f = -1..1, flags bit0 = drag active (mouse)
+  TrigKey,        // b = 1 held / 0 released (keyboard key 3: LFO TRIG)
   Note,           // a = note, b = velocity (0 = off)  (computer keyboard)
   Pedal,          // b = 1 down / 0 up  (Space)
   MidiIn,         // port, len, data (Web MIDI / standalone extra ports)
@@ -59,12 +53,11 @@ enum class CommandType : uint8_t {
   Rename,         // i = slot 1..128, data = name bytes (normalised by the core again)
   CopySlot,       // i = from slot, b2 = to slot (row drop)
   SlotToEdit,     // i = slot (row drop onto the edit-buffer target)
-  SendPatch,      // bank manager Send patch
   LoadBulk,       // i = bulk pool index (parsed file)
   LoadState,      // i = bulk pool index (state blob)
   ShowMessage,    // a = LedMessage
-  ReleaseAll,     // editor close / window blur: keyboard notes, LFO TRIG, push, lever to centre
-  Gesture,        // b = 1 begin / 0 end of a panel drag on field a (rate-limited transmit flush)
+  ReleaseAll,     // editor close / window blur: keyboard notes, LFO TRIG, lever to centre
+  Gesture,        // b = 1 begin / 0 end of a panel drag on field a
   MidiPortGone,   // port: a MIDI input disappeared or was disabled (acts as CC123 for its notes, R-M1)
 };
 
@@ -115,7 +108,6 @@ enum class EventType : uint8_t {
   SlotChanged,    // i = slot 1..128 (patch or name changed)
   BankChanged,    // all slots replaced
   ProgramChanged, // i = current slot 1..128 (host program = slot - 1)
-  MidiOut,        // len, data
   Notice,         // a = NoticeKind, i, j counts
   StateDirty,     // saved state changed (autosave timing)
   Latency,        // i = latency in host samples
@@ -139,14 +131,13 @@ struct Event {
   EventType type = EventType::None;
   uint8_t a = 0, b = 0, len = 0;
   int32_t i = 0, j = 0;
-  uint8_t data[24] = {};
 };
 
 struct StateBlob {
   std::vector<uint8_t> bytes;
 };
 
-// LED display state (§5.3). Characters: '0'..'9', 'P','r','E','o','k','c','t','-',' ' (blank).
+// LED display state (§5.3). Characters: '0'..'9', 'P','r','E','o','k','c','-',' ' (blank).
 struct LedState {
   char text[3] = {' ', ' ', 0};
   bool dp = false;          // both decimal points (EDITED)
@@ -156,10 +147,10 @@ struct LedState {
 
 // Button LEDs (§5.2), one bit each in Snapshot::buttonLeds / buttonBlink.
 enum ButtonLed : int {
-  L_RANGE16 = 0, L_RANGE8, L_RANGE4, L_PULSE, L_SAW, L_SUB, L_CHORUS_OFF, L_CHORUS_I, L_CHORUS_II,
-  L_PORTA, L_HOLD, L_ARP, L_POLY1, L_POLY2, L_GROUP_A, L_GROUP_B,
-  L_BANK1, L_BANK8 = L_BANK1 + 7, L_PATCH1, L_PATCH8 = L_PATCH1 + 7,
-  L_MANUAL, L_WRITE, L_KEY_TRANSPOSE, L_LFO_TRIG, L_COUNT
+  L_PULSE = 0, L_SAW, L_SUB, L_CHORUS_I, L_CHORUS_II,
+  L_PORTA, L_HOLD, L_ARP,
+  L_BANK1, L_BANK5 = L_BANK1 + 4, L_PATCH1, L_PATCH8 = L_PATCH1 + 7,
+  L_MANUAL, L_WRITE, L_LFO_TRIG, L_COUNT
 };
 
 // Everything the UI shows and everything the state blob holds, published lock-free by the audio thread.
@@ -171,17 +162,14 @@ struct Snapshot {
   bool edited = false;
   bool manual = false;
   int16_t currentSlot = 1;
-  int8_t pendingBank = 1;   // 1..8
-  int8_t pendingGroup = 0;  // 0 A, 1 B
+  int8_t pendingBank = 1;   // 1..7
   PerfSettings perf;
   SettingsValues settings;
   LedState led;
   uint64_t buttonLeds = 0;
   uint64_t buttonBlink = 0;
   bool writeArmed = false;
-  bool ktArmed = false;
   bool lfoTrigHeld = false;
-  bool push = false;
   float lever = 0.0f;
   int32_t latency = 0;
   uint32_t bankVersion = 0;
@@ -209,7 +197,7 @@ class Instrument {
   bool loadState(const StateBlob&);
 
   // ---- additions beyond §9.4 (implementation latitude) ----
-  // Audio thread: a host parameter write (plugin), index 0..39 in §4.8 order, value in its native units.
+  // Audio thread: a host parameter write (plugin), index 0..40 in §4.8 order, value in its native units.
   void hostParam(int index, int value, int sampleOffset);
   // Any non-audio thread (serialised by the caller): copy of the latest published snapshot.
   void snapshot(Snapshot& out) const;

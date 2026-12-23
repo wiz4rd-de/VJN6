@@ -34,7 +34,6 @@ static void stateFromSnapshot(const Snapshot& s, CoreState& st) {
   st.manual = s.manual;
   st.currentSlot = s.currentSlot;
   st.pendingBank = s.pendingBank;
-  st.pendingGroup = s.pendingGroup;
   st.perf = s.perf;
   st.settings = s.settings;
 }

@@ -1,5 +1,5 @@
 // Display values (R-P5, R-P6): the TypeScript twin of core/panel/display.cpp. Every string equals
-// the C++ formatter's for the same byte and mode (tests/golden/display_table.json, AC-P5.1).
+// the C++ formatter's for the same byte (tests/golden/display_table.json, AC-P5.1).
 // Rounding rule: round half away from zero on the double value, digits assembled from the integer.
 
 import * as dm from './dmath';
@@ -9,37 +9,22 @@ import { Field, HPF_BASS_BOOST, Perf, switchCount } from '../protocol';
 const DUTY_CENTRE = 0.5;
 const DUTY_SPAN = 0.45;
 const TUNE_CENTS_PER_STEP = 50.0 / 64.0;
-const KMAX_106 = 4.5;
 const KMAX_60 = 4.35;
 const CUTOFF_BASE_60_HZ = 28.1;
 const CUTOFF_SPAN_60_OCT = 10.5;
 const ENV_DEPTH_60_OCT = 10.0;
 const LFO_DEPTH_60_OCT = 6.0;
 const BEND_VCF_60_OCT = 4.0;
-const W106_PER_BYTE = 128;
-const W106_PER_OCT = 1143.0;
-const ENV_DEPTH_106_OCT = 14.2;
-const LFO_DEPTH_106_OCT = 3.5;
-const BEND_VCF_106_OCT = 3.5;
-const CUTOFF_BASE_106_HZ = 5.53;
 const ATTACK_MIN_60 = 0.001;
 const ATTACK_MAX_60 = 3.0;
 const DECREL_MIN_60 = 0.002;
 const DECREL_MAX_60 = 12.0;
-const ATTACK_MIN_106 = 0.0015;
-const ATTACK_MAX_106 = 3.0;
-const DECREL_MIN_106 = 0.0015;
-const DECREL_MAX_106 = 12.0;
 const LFO_MIN_60_HZ = 0.3;
 const LFO_RATIO_60 = 66.7;
 const LFO_DELAY_MAX_60_S = 2.0;
-const LFO_DELAY_MAX_106_S = 3.0;
-const LFO_TABLE_106 = [0.04, 1.07, 1.99, 2.91, 3.84, 4.76, 6.26, 7.73, 10.95, 18.67, 29.76];
 const LFO_DCO_CENTS_60 = 300.0;
-const LFO_DCO_CENTS_106 = 400.0;
 const PORTA_MAX_S = 3.0;
 const BEND_DCO_60_CENTS = 700.0;
-const BEND_DCO_106_CENTS = 1200.0;
 const ARP_MIN_HZ = 1.5;
 const ARP_RATIO = 33.3;
 
@@ -148,10 +133,10 @@ export function sliderV(byte: number): string {
 }
 
 /**
- * 60 VCA LEVEL (centre-zero, C-4): byte / 12.7 - 5 with one decimal, the sign only on a non-zero
+ * VCA LEVEL (centre-zero, C-4): byte / 12.7 - 5 with one decimal, the sign only on a non-zero
  * rounded value: "-5.0", "0.0" (bytes 63 and 64), "+2.0".
  */
-export function vcaLevel60V(byte: number): string {
+export function vcaLevelV(byte: number): string {
   const t = roundAway((byte / 12.7 - 5.0) * 10.0);
   if (t === 0) return '0.0';
   return (t > 0 ? '+' : '-') + digits(t > 0 ? t : -t, 1);
@@ -162,40 +147,30 @@ export function tuneV(byte: number): string {
   return signedFixed((byte - 64) * TUNE_CENTS_PER_STEP, 1);
 }
 
-function lfo106Hz(b: number): number {
-  const x = (b / 127.0) * 10.0;
-  let i = Math.floor(x);
-  if (i > 9) i = 9;
-  return LFO_TABLE_106[i] + (LFO_TABLE_106[i + 1] - LFO_TABLE_106[i]) * (x - i);
-}
-
 function sliderTime(b: number, tmin: number, tmax: number): number {
   const x = b / 127.0;
   return tmin + (tmax - tmin) * x * x;
 }
 
 const HPF_60 = ['flat', '122 Hz', '269 Hz', '571 Hz'];
-const HPF_106 = ['bass boost', 'flat', '236 Hz', '754 Hz'];
 
 /**
- * Engine value of a patch field at a byte for the active mode (R-P5). `ctx` is the edit buffer
+ * Engine value of a patch field at a byte (R-P5). `ctx` is the edit buffer
  * (25 fields): it supplies the PWM source (for PWM) and the polarity (for VCF ENV).
  */
-export function fieldEngineValue(field: number, b: number, is106: boolean, ctx: readonly number[]): string {
+export function fieldEngineValue(field: number, b: number, ctx: readonly number[]): string {
   const x = b / 127.0;
   const effSw = (f: number): number => {
-    let v = ctx[f] ?? 0;
-    if (v >= switchCount(f)) v = 0;
-    if (is106 && f === Field.PWM_SRC && v === 2) v = 1;
-    return v;
+    const v = ctx[f] ?? 0;
+    return v >= switchCount(f) ? 0 : v;
   };
   switch (field) {
     case Field.LFO_RATE:
-      return hz(is106 ? lfo106Hz(b) : LFO_MIN_60_HZ * dm.pow(LFO_RATIO_60, x));
+      return hz(LFO_MIN_60_HZ * dm.pow(LFO_RATIO_60, x));
     case Field.LFO_DELAY:
-      return seconds((is106 ? LFO_DELAY_MAX_106_S : LFO_DELAY_MAX_60_S) * x);
+      return seconds(LFO_DELAY_MAX_60_S * x);
     case Field.DCO_LFO:
-      return cents((is106 ? LFO_DCO_CENTS_106 : LFO_DCO_CENTS_60) * x, true);
+      return cents(LFO_DCO_CENTS_60 * x, true);
     case Field.DCO_PWM:
       if (effSw(Field.PWM_SRC) === 1) return percent(100.0 * (DUTY_CENTRE + DUTY_SPAN * x));
       return '+' + percent(100.0 * DUTY_SPAN * x);
@@ -205,42 +180,32 @@ export function fieldEngineValue(field: number, b: number, is106: boolean, ctx: 
     case Field.ENV_S:
       return percent(100.0 * x);
     case Field.VCF_FREQ:
-      return hz(
-        is106
-          ? CUTOFF_BASE_106_HZ * dm.exp2((W106_PER_BYTE * b) / W106_PER_OCT)
-          : CUTOFF_BASE_60_HZ * dm.exp2(CUTOFF_SPAN_60_OCT * x),
-      );
+      return hz(CUTOFF_BASE_60_HZ * dm.exp2(CUTOFF_SPAN_60_OCT * x));
     case Field.VCF_RES:
-      return 'k ' + fixed((is106 ? KMAX_106 : KMAX_60) * x * Math.sqrt(x), 2);
+      return 'k ' + fixed(KMAX_60 * x * Math.sqrt(x), 2);
     case Field.VCF_ENV: {
-      const oct = (is106 ? ENV_DEPTH_106_OCT : ENV_DEPTH_60_OCT) * x;
+      const oct = ENV_DEPTH_60_OCT * x;
       return octaves(effSw(Field.VCF_POL) ? -oct : oct, false);
     }
     case Field.VCF_LFO:
-      return octaves((is106 ? LFO_DEPTH_106_OCT : LFO_DEPTH_60_OCT) * x, true);
+      return octaves(LFO_DEPTH_60_OCT * x, true);
     case Field.VCA_LEVEL:
       return db(x);
     case Field.ENV_A:
-      return seconds(
-        is106 ? sliderTime(b, ATTACK_MIN_106, ATTACK_MAX_106) : sliderTime(b, ATTACK_MIN_60, ATTACK_MAX_60),
-      );
+      return seconds(sliderTime(b, ATTACK_MIN_60, ATTACK_MAX_60));
     case Field.ENV_D:
     case Field.ENV_R:
-      return seconds(
-        is106 ? sliderTime(b, DECREL_MIN_106, DECREL_MAX_106) : sliderTime(b, DECREL_MIN_60, DECREL_MAX_60),
-      );
-    case Field.HPF: {
-      if (b === HPF_BASS_BOOST) return 'bass boost'; // both modes: 106 mode reads it as position 0
-      const p = b < 4 ? b : 0;
-      return is106 ? HPF_106[p] : HPF_60[p];
-    }
+      return seconds(sliderTime(b, DECREL_MIN_60, DECREL_MAX_60));
+    case Field.HPF:
+      if (b === HPF_BASS_BOOST) return 'bass boost';
+      return HPF_60[b < 4 ? b : 0];
     default:
       return '';
   }
 }
 
-/** Engine value of a knob (VOLUME, TUNE, bender sensitivities, LFO TRIG, PORTAMENTO, ARP RATE). */
-export function perfEngineValue(perf: number, v: number, is106: boolean): string {
+/** Engine value of a knob (VOLUME, TUNE, bender sensitivities, PORTAMENTO, ARP RATE). */
+export function perfEngineValue(perf: number, v: number): string {
   const x = v / 127.0;
   switch (perf) {
     case Perf.VOLUME:
@@ -248,11 +213,9 @@ export function perfEngineValue(perf: number, v: number, is106: boolean): string
     case Perf.TUNE:
       return signedFixed((v - 64) * TUNE_CENTS_PER_STEP, 1) + ' cents';
     case Perf.BEND_DCO:
-      return cents((is106 ? BEND_DCO_106_CENTS : BEND_DCO_60_CENTS) * x, true);
+      return cents(BEND_DCO_60_CENTS * x, true);
     case Perf.BEND_VCF:
-      return octaves((is106 ? BEND_VCF_106_OCT : BEND_VCF_60_OCT) * x, true);
-    case Perf.LFO_TRIG_SENS:
-      return cents(LFO_DCO_CENTS_106 * x, true);
+      return octaves(BEND_VCF_60_OCT * x, true);
     case Perf.PORTA_TIME:
       return seconds(PORTA_MAX_S * x * x);
     case Perf.ARP_RATE:
@@ -262,14 +225,11 @@ export function perfEngineValue(perf: number, v: number, is106: boolean): string
   }
 }
 
-/**
- * The panel's v for a field in the active mode: position 0-3 (60 mode also BASS) for HPF, the signed v of the 60 VCA LEVEL,
- * byte/12.7 otherwise.
- */
-export function fieldV(field: number, byte: number, is106: boolean): string {
-  if (field === Field.HPF && byte === HPF_BASS_BOOST && !is106) return 'BASS';
+/** The panel's v for a field: position 0-3 or BASS for HPF, the signed v of VCA LEVEL, byte/12.7 otherwise. */
+export function fieldV(field: number, byte: number): string {
+  if (field === Field.HPF && byte === HPF_BASS_BOOST) return 'BASS';
   if (field === Field.HPF) return String(byte < 4 ? byte : 0);
-  if (field === Field.VCA_LEVEL && !is106) return vcaLevel60V(byte);
+  if (field === Field.VCA_LEVEL) return vcaLevelV(byte);
   return sliderV(byte);
 }
 
@@ -279,23 +239,23 @@ export function perfV(perf: number, value: number): string {
 }
 
 /** R-P5 tooltip: `<legend> <v> = <engine value>`. */
-export function fieldTooltip(legend: string, field: number, byte: number, is106: boolean, ctx: readonly number[]): string {
-  return `${legend} ${fieldV(field, byte, is106)} = ${fieldEngineValue(field, byte, is106, ctx)}`;
+export function fieldTooltip(legend: string, field: number, byte: number, ctx: readonly number[]): string {
+  return `${legend} ${fieldV(field, byte)} = ${fieldEngineValue(field, byte, ctx)}`;
 }
 
-export function perfTooltip(legend: string, perf: number, value: number, is106: boolean): string {
-  return `${legend} ${perfV(perf, value)} = ${perfEngineValue(perf, value, is106)}`;
+export function perfTooltip(legend: string, perf: number, value: number): string {
+  return `${legend} ${perfV(perf, value)} = ${perfEngineValue(perf, value)}`;
 }
 
 // ---- typed entry (R-U1) ----
 
 /**
- * Parses a typed value. Sliders and knobs: round(v * 12.7); the 60 VCA LEVEL ('vca60'): v clamped to
+ * Parses a typed value. Sliders and knobs: round(v * 12.7); VCA LEVEL ('vca'): v clamped to
  * -5...+5, then round((v + 5) * 12.7); TUNE: cents -> byte; HPF: position.
  * Returns null for anything that is not a number (the entry reverts); out-of-range values clamp.
  */
 export function parseTyped(
-  kind: 'byte' | 'vca60' | 'tune' | 'hpf',
+  kind: 'byte' | 'vca' | 'tune' | 'hpf',
   text: string,
   min: number,
   max: number,
@@ -307,7 +267,7 @@ export function parseTyped(
   let b: number;
   if (kind === 'tune') b = roundAway(v / TUNE_CENTS_PER_STEP) + 64;
   else if (kind === 'hpf') b = roundAway(v);
-  else if (kind === 'vca60') b = roundAway((Math.min(5.0, Math.max(-5.0, v)) + 5.0) * 12.7);
+  else if (kind === 'vca') b = roundAway((Math.min(5.0, Math.max(-5.0, v)) + 5.0) * 12.7);
   else b = roundAway(v * 12.7);
   if (b < min) b = min;
   if (b > max) b = max;
@@ -366,8 +326,8 @@ export const HOST_PARAMS: readonly HostParam[] = (() => {
     choice('s_pulse', 'Pulse on', 0, ONOFF),
     choice('s_saw', 'Saw on', 0, ONOFF),
     choice('s_sub', 'Sub on', 0, ONOFF),
-    choice('s_chorus', 'Chorus', 0, ['OFF', 'I', 'II', 'I+II (60)']),
-    choice('s_pwm_src', 'PWM source', 0, ['LFO', 'MANUAL', 'ENV (60)']),
+    choice('s_chorus', 'Chorus', 0, ['OFF', 'I', 'II', 'I+II']),
+    choice('s_pwm_src', 'PWM source', 0, ['LFO', 'MANUAL', 'ENV']),
     choice('s_vcf_pol', 'VCF envelope polarity', 0, ['NORMAL', 'INVERTED']),
     choice('s_vca_mode', 'VCA mode', 0, ['ENV', 'GATE']),
     choice('s_hpf', 'HPF position', 0, ['0', '1', '2', '3']),
@@ -395,8 +355,8 @@ export const NUM_HOST_PARAMS = 41;
 const HOST_KEY_TRANSPOSE = 38;
 const HOST_TUNE = 39;
 
-/** Host value string for a native value in the active mode (§4.8, R-P6); only p_vca_level differs. */
-export function hostValueString(index: number, value: number, is106: boolean): string {
+/** Host value string for a native value (§4.8, R-P6). */
+export function hostValueString(index: number, value: number): string {
   const p = HOST_PARAMS[index];
   if (p.isChoice) {
     const i = value - p.min;
@@ -406,10 +366,5 @@ export function hostValueString(index: number, value: number, is106: boolean): s
   if (index === HOST_TUNE) return tuneV(value);
   if (index === HOST_KEY_TRANSPOSE) return value > 0 ? '+' + String(value) : String(value);
   // the 16 slider parameters have their field's index (p_vca_level = B10)
-  return index === Field.VCA_LEVEL && !is106 ? vcaLevel60V(value) : sliderV(value);
-}
-
-/** Key transpose as shown in the KEY TRANSPOSE tooltip (106 mode): "+3", "0", "-12". */
-export function keyTransposeV(value: number): string {
-  return hostValueString(HOST_KEY_TRANSPOSE, value, true);
+  return index === Field.VCA_LEVEL ? vcaLevelV(value) : sliderV(value);
 }

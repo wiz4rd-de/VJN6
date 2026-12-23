@@ -1,10 +1,10 @@
 /* VJN6 visual tokens (SPEC §11), frozen. Final colour tuning is a human follow-up (§15.4). */
 :root {
-  --body: #1C1A18;  --panel-60: #141414;  --panel-106: #4B4F55;
+  --body: #1C1A18;  --panel: #141414;
   --overlay: #24221F;  --tooltip: #0E0E0E;
   --wood: #5A3A22;  --legend: #ECE8DC;  --legend-dim: #A9A49A;
   --box-red: #C8403A;  --box-blue: #3E7BC4;  --box-white: #E6E4DE;
-  --cap-orange: #E8782E;  --cap-yellow: #E5C540;  --cap-grey: #9A9A96;  --cap-white: #EDEDEA;  --cap-blue: #4A86CC;
+  --cap-orange: #E8782E;  --cap-yellow: #E5C540;  --cap-grey: #9A9A96;  --cap-white: #EDEDEA;
   --slider-track: #0E0E0E;  --slider-cap: #D9D9D6;
   --led-on: #FF3B2F;  --led-off: #3A1512;  --lamp-on: #FF5A48;
 }

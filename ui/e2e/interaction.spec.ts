@@ -1,5 +1,5 @@
-// AC-U1.1: mouse, wheel, typed entry and keyboard on sliders, knobs, TUNE, the 60 VCA LEVEL, the 106 HPF
-// slider, switches and the lever (R-U1, R-U1a). Drag distances are logical canvas px: CSS px ÷ the canvas scale.
+// AC-U1.1: mouse, wheel, typed entry and keyboard on sliders, knobs, TUNE, VCA LEVEL,
+// switches and the lever (R-U1, R-U1a). Drag distances are logical canvas px: CSS px ÷ the canvas scale.
 import type { Locator, Page } from '@playwright/test';
 import {
   canvasScale,
@@ -9,7 +9,6 @@ import {
   F,
   openAndStart,
   P,
-  setMode,
   state,
   test,
   waitForState,
@@ -100,7 +99,7 @@ async function exercise(page: Page, id: string, b: Bound): Promise<void> {
   await page.mouse.move(1, 1);
 }
 
-const SLIDERS_60: [string, number][] = [
+const SLIDERS: [string, number][] = [
   ['lfo-rate', F.LFO_RATE],
   ['lfo-delay', F.LFO_DELAY],
   ['dco-lfo', F.DCO_LFO],
@@ -124,15 +123,16 @@ test.describe('AC-U1.1 sliders and knobs', () => {
     page,
   }) => {
     await openAndStart(page);
-    for (const [id, field] of SLIDERS_60) await exercise(page, id, { field });
+    for (const [id, field] of SLIDERS) await exercise(page, id, { field });
   });
 
-  test('AC-U1.1 every knob (60 and 106): the same sequence; TUNE typed 10 → byte 77 (+10.2 cents)', async ({ page }) => {
+  test('AC-U1.1 every knob: the same sequence; TUNE typed 10 → byte 77 (+10.2 cents)', async ({ page }) => {
     await openAndStart(page);
     for (const [id, perf] of [
       ['volume', P.VOLUME],
       ['bend-dco', P.BEND_DCO],
       ['bend-vcf', P.BEND_VCF],
+      ['porta-time', P.PORTA_TIME],
       ['arp-rate', P.ARP_RATE],
       ['tune', P.TUNE],
     ] as const) {
@@ -142,14 +142,6 @@ test.describe('AC-U1.1 sliders and knobs', () => {
     await typeValue(page, tune, '10');
     await expectValue(page, tune, { perf: P.TUNE }, 77, 'TUNE typed 10 → 77');
     await expect(tune).toHaveAttribute('aria-valuetext', /^TUNE \+10\.2 = \+10\.2 cents$/);
-
-    await setMode(page, '106');
-    for (const [id, perf] of [
-      ['lfo-trig-sens', P.LFO_TRIG_SENS],
-      ['porta-time', P.PORTA_TIME],
-    ] as const) {
-      await exercise(page, id, { perf });
-    }
   });
 
   test('AC-U1.1 drags are logical px at every scale (50 % and 200 %)', async ({ page }) => {
@@ -174,7 +166,7 @@ test.describe('AC-U1.1 sliders and knobs', () => {
     }
   });
 
-  test('AC-U1.1 60 VCA LEVEL typed entry: -2 → 38, +5 → 127, 9 → 127, -9 → 0, 0 → 64; 106 mode unchanged (C-4)', async ({
+  test('AC-U1.1 VCA LEVEL typed entry: -2 → 38, +5 → 127, 9 → 127, -9 → 0, 0 → 64 (C-4)', async ({
     page,
   }) => {
     await openAndStart(page);
@@ -188,23 +180,13 @@ test.describe('AC-U1.1 sliders and knobs', () => {
       ['9', 127, '+5.0'],
     ] as const) {
       await typeValue(page, level, text);
-      await expectValue(page, level, b, byte, `60 VCA LEVEL typed ${text} → ${byte}`);
+      await expectValue(page, level, b, byte, `VCA LEVEL typed ${text} → ${byte}`);
       const prefix = `VCA LEVEL ${shown} = `.replace(/[+.]/g, '\\$&');
       await expect(level).toHaveAttribute('aria-valuetext', new RegExp(`^${prefix}`));
     }
     await typeValue(page, level, 'abc');
     await page.waitForTimeout(100);
     expect(await value(page, b), 'typed abc reverts').toBe(127);
-
-    await setMode(page, '106');
-    for (const [text, byte] of [
-      ['5', 64],
-      ['-2', 0],
-      ['12', 127],
-    ] as const) {
-      await typeValue(page, level, text);
-      await expectValue(page, level, b, byte, `106 VCA LEVEL typed ${text} → ${byte}`);
-    }
   });
 
   test('AC-U1.1 a focused slider: Up +1, Shift+Up +10, End 127, Down −1, Home 0', async ({ page }) => {
@@ -223,28 +205,6 @@ test.describe('AC-U1.1 sliders and knobs', () => {
     await expectValue(page, env, b, 126, 'Down → −1');
     await page.keyboard.press('Home');
     await expectValue(page, env, b, 0, 'Home → 0');
-  });
-
-  test('AC-U1.1 106 HPF slider: typed 2 → HPF 2; drags snap to the 4 positions', async ({ page }) => {
-    await openAndStart(page);
-    await setMode(page, '106');
-    const hpf = ctl(page, 'hpf');
-    const b = { field: F.HPF };
-    await typeValue(page, hpf, '2');
-    await expectValue(page, hpf, b, 2, 'HPF typed 2');
-    await expect(hpf).toHaveAttribute('aria-valuetext', /^HPF 2 = /);
-    await drag(page, hpf, 20);
-    await page.waitForTimeout(100);
-    expect(await value(page, b), 'a short drag does not leave the position').toBe(2);
-    await drag(page, hpf, 100); // one position is (300 − 14) / 3 ≈ 95 px
-    await expectValue(page, hpf, b, 3, 'drag up one position → 3');
-    await drag(page, hpf, -200);
-    await expectValue(page, hpf, b, 1, 'drag down two positions → 1');
-    await typeValue(page, hpf, '12');
-    await expectValue(page, hpf, b, 3, 'typed 12 clamps to 3');
-    await typeValue(page, hpf, 'abc');
-    await page.waitForTimeout(100);
-    expect(await value(page, b)).toBe(3);
   });
 });
 
@@ -306,30 +266,5 @@ test.describe('AC-U1.1 lever', () => {
     await waitForState(page, (s) => s.lever === 0, 'springs back to centre');
     await expect(lever).toHaveAttribute('data-value', '0');
     await expect(lever).toHaveAttribute('data-dragging', 'false');
-  });
-
-  test('AC-U1.1 lever (106): an upper-half press holds push until release', async ({ page }) => {
-    await openAndStart(page);
-    await setMode(page, '106');
-    const lever = ctl(page, 'lever');
-    const box = (await lever.boundingBox())!;
-    const scale = await canvasScale(page);
-    const x0 = box.x + box.width / 2;
-    await page.mouse.move(x0, box.y + box.height * 0.25);
-    await page.mouse.down();
-    await waitForState(page, (s) => s.push, 'push held');
-    await expect(lever).toHaveAttribute('data-push', 'true');
-    await page.mouse.move(x0 - 30 * scale, box.y + box.height * 0.9, { steps: 4 });
-    // −0.5 × 8191 = −4095.5: either neighbour (the UI rounds the drag to the protocol's integer)
-    await waitForState(page, (s) => Math.abs(s.lever + 4095.5) === 0.5 && s.push, 'push does not change during the drag');
-    await page.mouse.up();
-    await waitForState(page, (s) => !s.push && s.lever === 0, 'release ends push and centres');
-    await expect(lever).toHaveAttribute('data-push', 'false');
-    // a lower-half press does not push
-    await page.mouse.move(x0, box.y + box.height * 0.75);
-    await page.mouse.down();
-    await page.waitForTimeout(150);
-    expect((await state(page)).push).toBe(false);
-    await page.mouse.up();
   });
 });

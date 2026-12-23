@@ -10,12 +10,6 @@ inline double sliderTime(double x, double tmin, double tmax) {
   return tmin + (tmax - tmin) * x * x;  // (D) square law, R-E7
 }
 inline double tri(double phase) { return 1.0 - 4.0 * std::fabs(phase - 0.5); }
-// R-E6 106 PNP converter
-inline double pnp(double e) {
-  if (e >= k::kPnpKnee) return e;
-  if (e < k::kVcaOff106) return 0.0;
-  return e * dm::exp2(-k::kPnpSlope * (k::kPnpKnee - e) / k::kPnpKnee * dm::kLog2_10);
-}
 }  // namespace
 
 Engine::Engine() {
@@ -47,20 +41,12 @@ void Engine::allocate(int maxBlock) {
 }
 
 double Engine::ccal() const {
-  const int idx = os_ == 4 ? 1 : 0;
-  return mode_ == Mode::J106 ? k::kCcal106[idx] : k::kCcal60[idx];
+  return k::kCcal60[os_ == 4 ? 1 : 0];
 }
 
 int Engine::sw(int field) const {
   int v = patch_->v[field];
   if (v >= switchCount(field)) v = 0;  // out-of-range switch read as 0 (§4.1)
-  if (mode_ == Mode::J60 && field == W_RANGE) return 1;  // no RANGE on the Juno-60: read as 8' (§4.1, C-2)
-  if (mode_ == Mode::J106) {
-    if (field == W_SUB) return 1;
-    if (field == W_CHORUS && v == 3) return 1;
-    if (field == W_PWM_SRC && v == 2) return 1;
-    if (field == W_HPF && v == kHpfBassBoost) return 0;  // position 0 is the bass boost here
-  }
   return v;
 }
 
@@ -71,15 +57,11 @@ void Engine::prepare(double fs, const Patch* patch, const PerfSettings* perf, co
   settings_ = settings;
   os_ = settings->v[S_OVERSAMPLE] == 4 ? 4 : 2;
   fo_ = fs_ * os_;
-  mode_ = settings->v[S_MODE] == 1 ? Mode::J106 : Mode::J60;
-  tickNum_ = 42 * static_cast<int64_t>(std::floor(fs + 0.5));
   pos_ = 0;
   nextBoundary_ = 0;
-  tick_ = 0;
   steps_ = 0;
   dn_ = k::kDenormOffset;
   lever_ = 0.0;
-  push_ = false;
   lfoTrig_ = false;
   pedalDown_ = false;
   chorus_.prepare(fs);
@@ -100,7 +82,6 @@ void Engine::setOversample(int os) {
   intFirst_.resetState();
   noiseRng_ = XorShift32(k::kSeedDcoNoise);
   lfoPhase60_ = 0.0;
-  lfoPhase106_ = 0;
   lfoOut_ = 0.0;
   lfoPrev60_ = 0.0;
   delayGain_ = 1.0;
@@ -153,11 +134,7 @@ void Engine::resetVoices() {
     vc.stage = 0;
     vc.env = 0.0;
     vc.gate = 0.0;
-    vc.envRc = vc.lfcRc = vc.pwmRc = 0.0;
-    vc.lfcTarget = vc.pwmTarget = 0.0;
-    vc.W = 0;
-    vc.inc = vc.incNext = 0.0;
-    vc.divisor = 0;
+    vc.inc = 0.0;
     vc.pulseHigh = vc.phase < 0.5;
     for (double& x : vc.ring) x = 0.0;
     vc.ringPos = 0;
@@ -195,25 +172,15 @@ double Engine::voiceCutoffBase60(const Voice& vc) const {
 void Engine::updateEnvCoefficients(Voice& vc) {
   const double var = settings_->v[S_VARIATION] / 100.0;
   const double scale = 1.0 + vc.uEnv * k::kVarEnvTime * var;
-  if (mode_ == Mode::J60) {
-    const double TA = sliderTime(byte(B_ENV_A), k::kAttackMin60, k::kAttackMax60) * scale;
-    const double TD = sliderTime(byte(B_ENV_D), k::kDecRelMin60, k::kDecRelMax60) * scale;
-    const double TR = sliderTime(byte(B_ENV_R), k::kDecRelMin60, k::kDecRelMax60) * scale;
-    const double tauA = TA / dm::log(3.0);
-    const double tauD = TD / k::kEnvTimeConstants;
-    const double tauR = TR / k::kEnvTimeConstants;
-    vc.cA = 1.0 - dm::exp(-1.0 / (tauA * fo_));
-    vc.cD = 1.0 - dm::exp(-1.0 / (tauD * fo_));
-    vc.cR = 1.0 - dm::exp(-1.0 / (tauR * fo_));
-  } else {
-    const double dt = k::kTick106Ms * 1e-3;
-    const double TA = sliderTime(byte(B_ENV_A), k::kAttackMin106, k::kAttackMax106) * scale;
-    const double TD = sliderTime(byte(B_ENV_D), k::kDecRelMin106, k::kDecRelMax106) * scale;
-    const double TR = sliderTime(byte(B_ENV_R), k::kDecRelMin106, k::kDecRelMax106) * scale;
-    vc.incA106 = dt / TA;
-    vc.mD106 = dm::exp(-k::kEnvTimeConstants * dt / TD);
-    vc.mR106 = dm::exp(-k::kEnvTimeConstants * dt / TR);
-  }
+  const double TA = sliderTime(byte(B_ENV_A), k::kAttackMin60, k::kAttackMax60) * scale;
+  const double TD = sliderTime(byte(B_ENV_D), k::kDecRelMin60, k::kDecRelMax60) * scale;
+  const double TR = sliderTime(byte(B_ENV_R), k::kDecRelMin60, k::kDecRelMax60) * scale;
+  const double tauA = TA / dm::log(3.0);
+  const double tauD = TD / k::kEnvTimeConstants;
+  const double tauR = TR / k::kEnvTimeConstants;
+  vc.cA = 1.0 - dm::exp(-1.0 / (tauA * fo_));
+  vc.cD = 1.0 - dm::exp(-1.0 / (tauD * fo_));
+  vc.cR = 1.0 - dm::exp(-1.0 / (tauR * fo_));
 }
 
 double Engine::arpPeriodSamples() const {
@@ -224,10 +191,9 @@ double Engine::arpPeriodSamples() const {
 void Engine::controlStep() {
   dn_ = (steps_ & 1u) ? -k::kDenormOffset : k::kDenormOffset;
   ++steps_;
-  // derived patch values shared by both modes
+  // derived patch values
   const double r = byte(B_VCF_RES);
-  const double kmax = mode_ == Mode::J106 ? k::kKmax106 : k::kKmax60;
-  kfb_ = kmax * r * std::sqrt(r);  // k = k_max * r^1.5 (D)
+  kfb_ = k::kKmax60 * r * std::sqrt(r);  // k = k_max * r^1.5 (D)
   gin_ = 1.0 + k::kQComp * kfb_;
   const int cm = sw(W_CHORUS);
   if (cm != chorus_.mode()) chorus_.setMode(cm);
@@ -235,34 +201,19 @@ void Engine::controlStep() {
   // HPF coefficients
   const int hpf = sw(W_HPF);
   for (Voice& vc : v_) {
-    if (mode_ == Mode::J60 && hpf != kHpfBassBoost) {
+    if (hpf == kHpfBassBoost) {
+      vc.hp1.setCutoff(k::kShelfPole1Hz, fo_);
+      vc.hp2.setCutoff(k::kShelfPole2Hz, fo_);
+    } else {
       const double f = hpf == 1 ? k::kHpf60Pos1Hz : hpf == 2 ? k::kHpf60Pos2Hz : k::kHpf60Pos3Hz;
       vc.hp1.setCutoff(f, fo_);
-    } else {
-      if (hpf == 0 || hpf == kHpfBassBoost) {
-        vc.hp1.setCutoff(k::kShelfPole1Hz, fo_);
-        vc.hp2.setCutoff(k::kShelfPole2Hz, fo_);
-      } else {
-        vc.hp1.setCutoff(hpf == 2 ? k::kHpf106Pos2Hz : k::kHpf106Pos3Hz, fo_);
-      }
     }
     updateEnvCoefficients(vc);
   }
-  if (mode_ == Mode::J60) {
-    const int64_t next = (pos_ / k::kControlStep60 + 1) * k::kControlStep60;
-    stepLen_ = static_cast<int>(next - pos_);
-    computeControl60();
-    nextBoundary_ = next;
-  } else {
-    tick106();
-    // next grid tick strictly after pos_: P_k = ceil(k * tickNum / 10000)
-    int64_t kk = (pos_ * 10000) / tickNum_ + 1;
-    auto P = [&](int64_t q) { return (q * tickNum_ + 9999) / 10000; };
-    while (P(kk) <= pos_) ++kk;
-    while (kk > 1 && P(kk - 1) > pos_) --kk;
-    tick_ = static_cast<uint64_t>(kk);
-    nextBoundary_ = P(kk);
-  }
+  const int64_t next = (pos_ / k::kControlStep60 + 1) * k::kControlStep60;
+  stepLen_ = static_cast<int>(next - pos_);
+  computeControl60();
+  nextBoundary_ = next;
 }
 
 static double delayGainAt(bool manual, bool trig, int64_t trigStart, bool active, int64_t start, int64_t at,
@@ -301,12 +252,10 @@ void Engine::computeControl60() {
   multCur_ = mult;
   multDeltaStep(N);
   // per voice
-  const int range = sw(W_RANGE);
-  const double rangeC = range == 0 ? k::kRangeCents16 : range == 2 ? k::kRangeCents4 : 0.0;
   const double octC = (perf(P_OCT_TRANSPOSE) - 1) * 1200.0;
   for (Voice& vc : v_) {
     vc.stepPorta();
-    const double cents = 100.0 * (vc.note - 69) + rangeC + octC + 100.0 * vc.porta;
+    const double cents = 100.0 * (vc.note - 69) + octC + 100.0 * vc.porta;
     vc.baseInc60 = 440.0 * dm::exp2(cents / 1200.0) / fo_;
     const double target = voiceCutoffBase60(vc);
     vc.cutDelta = (target - vc.cutCur) / N;
@@ -316,84 +265,6 @@ void Engine::computeControl60() {
 void Engine::multDeltaStep(int N) {
   multDelta_ = (multCur_ - multVal_) / N;
   lfoPwmDelta_ = (lfoOut_ - lfoPwmVal_) / N;
-}
-
-void Engine::tick106() {
-  const double dt = k::kTick106Ms * 1e-3;
-  // LFO: table rate, >= 24-bit fixed-point phase (32 bits here), 13-bit output
-  {
-    const double x = byte(B_LFO_RATE) * 10.0;
-    int i = static_cast<int>(std::floor(x));
-    if (i > 9) i = 9;
-    const double fr = x - i;
-    const double rate = k::kLfoTable106[i] + (k::kLfoTable106[i + 1] - k::kLfoTable106[i]) * fr;
-    const double incd = std::floor(rate * dt * 4294967296.0 + 0.5);
-    lfoPhase106_ += static_cast<uint32_t>(static_cast<uint64_t>(incd) & 0xFFFFFFFFull);
-    const double ph = lfoPhase106_ / 4294967296.0;
-    lfoOut_ = std::round(tri(ph) * k::kLfoQuant106) / k::kLfoQuant106;
-  }
-  delayGain_ = delayGainAt(false, false, -1, delayActive_, delayStart_, pos_, k::kLfoDelayMax106S * byte(B_LFO_DELAY), fs_);
-  if (delayActive_ && delayGain_ >= 1.0) delayActive_ = false;
-  if (testForceLfo) {
-    lfoOut_ = testLfoValue;
-    delayGain_ = testDelayGain;
-  }
-  const double lq = std::round(lever_ * 127.0) / 127.0;  // 8-bit lever read (CA)
-  double depth = delayGain_ * byte(B_DCO_LFO) + (push_ ? perf(P_LFO_TRIG_SENS) / 127.0 : 0.0);
-  if (depth > 1.0) depth = 1.0;
-  const double lfoC = k::kLfoDcoCents106 * depth * lfoOut_;
-  const double bendC = k::kBendDco106Cents * (perf(P_BEND_DCO) / 127.0) * lq;
-  const double tuneC = (perf(P_TUNE) - 64) * k::kTuneCentsPerStep;
-  const int kt = perf(P_KEY_TRANSPOSE);
-  const int range = sw(W_RANGE);
-  const double fclk = range == 0 ? k::kClk106_16 : range == 2 ? k::kClk106_4 : k::kClk106_8;
-  const double F = patch_->v[B_VCF_FREQ];
-  const double E = patch_->v[B_VCF_ENV], L = patch_->v[B_VCF_LFO], K = patch_->v[B_VCF_KYBD];
-  const double pol = sw(W_VCF_POL) ? -1.0 : 1.0;
-  const double bV = perf(P_BEND_VCF);
-  const double var = settings_->v[S_VARIATION] / 100.0;
-  const double lfoV = lfoOut_ * delayGain_;
-  const double S = byte(B_ENV_S);
-  const bool pwmLfo = sw(W_PWM_SRC) == 0;
-  for (Voice& vc : v_) {
-    // envelope (firmware, per tick)
-    if (vc.forceEnv) {
-      vc.env = vc.forcedEnv;
-    } else if (vc.stage == 1) {
-      vc.env += vc.incA106;
-      if (vc.env >= 1.0) {
-        vc.env = 1.0;
-        vc.stage = 2;
-      }
-    } else if (vc.stage == 2) {
-      vc.env = S + (vc.env - S) * vc.mD106 + dn_;
-    } else if (vc.stage == 3) {
-      vc.env = vc.env * vc.mR106 + dn_;
-    }
-    // portamento
-    vc.stepPorta();
-    // pitch -> divisor
-    const double cents = 100.0 * (vc.note - 69) + 100.0 * kt + tuneC + bendC + lfoC + 100.0 * vc.porta;
-    const double f8 = 440.0 * dm::exp2(cents / 1200.0);
-    double Nd = std::round((k::kClk106_8) / f8);
-    if (Nd < k::kDivisorMin) Nd = k::kDivisorMin;
-    if (Nd > k::kDivisorMax) Nd = k::kDivisorMax;
-    vc.divisor = static_cast<int>(Nd);
-    double f = fclk / Nd;
-    const double fmax = k::kCornerClampRatio * fo_;
-    if (f > fmax) f = fmax;
-    vc.incNext = f / fo_;
-    if (vc.inc <= 0.0) vc.inc = vc.incNext;
-    // cutoff word
-    const double nk = vc.note + kt + vc.porta;
-    const double env = vc.env;
-    const double w = std::round(128.0 * F + 1143.0 * (14.2 * (E / 127.0) * env * pol + 3.5 * (L / 127.0) * lfoV +
-                                                     3.5 * (bV / 127.0) * lq + (K / 127.0) * (nk - 60.0) / 12.0));
-    vc.W = static_cast<int>(clampd(w, 0.0, static_cast<double>(k::kWMax)));
-    vc.lfcTarget = dm::log2(k::kCutoffBase106Hz) + vc.W / k::kW106PerOct + dm::log2(ccal()) +
-                   vc.uCut * k::kVarCutoffCents * var / 1200.0;
-    vc.pwmTarget = pwmLfo ? byte(B_DCO_PWM) * k::pwmLfoCv(lfoOut_) : byte(B_DCO_PWM);
-  }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -438,27 +309,12 @@ int Engine::allocateVoice() {
     return best;
   };
   int idx = -1;
-  const int km = perf(P_KEY_MODE);
-  if (mode_ == Mode::J60) {
-    for (int j = 1; j <= k::kVoices && idx < 0; ++j) {
-      const int i = (lastAssigned_ + j + k::kVoices) % k::kVoices;
-      if (!v_[i].active) idx = i;
-    }
-    if (idx < 0) idx = oldest(false);
-    if (idx < 0) idx = oldest(true);
-  } else if (km == 1) {  // POLY 2: releasing first, then free in rotary order, then earliest held
-    idx = oldest(false);
-    for (int j = 1; j <= k::kVoices && idx < 0; ++j) {
-      const int i = (lastAssigned_ + j + k::kVoices) % k::kVoices;
-      if (!v_[i].active) idx = i;
-    }
-    if (idx < 0) idx = oldest(true);
-  } else {  // POLY 1
-    for (int i = 0; i < k::kVoices && idx < 0; ++i)
-      if (!v_[i].active) idx = i;
-    if (idx < 0) idx = oldest(false);
-    if (idx < 0) idx = oldest(true);
+  for (int j = 1; j <= k::kVoices && idx < 0; ++j) {
+    const int i = (lastAssigned_ + j + k::kVoices) % k::kVoices;
+    if (!v_[i].active) idx = i;
   }
+  if (idx < 0) idx = oldest(false);
+  if (idx < 0) idx = oldest(true);
   if (idx < 0) idx = 0;
   lastAssigned_ = idx;
   return idx;
@@ -475,7 +331,7 @@ void Engine::startNote(Voice& vc, uint32_t key, int note, int vel, bool glide) {
   if (glide && vc.hasPitch && perf(P_PORTA_ON)) {
     const double t = perf(P_PORTA_TIME) / 127.0;
     const double T = k::kPortaMaxS * t * t;
-    const double tickS = mode_ == Mode::J106 ? k::kTick106Ms * 1e-3 : k::kControlStep60 / fs_;
+    const double tickS = k::kControlStep60 / fs_;
     const int ticks = static_cast<int>(std::floor(T / tickS + 0.5));
     vc.porta = oldPitch - note;
     if (ticks <= 0 || vc.porta == 0.0) {
@@ -491,14 +347,10 @@ void Engine::startNote(Voice& vc, uint32_t key, int note, int vel, bool glide) {
   }
   vc.hasPitch = true;
   vc.stage = 1;  // attack from the current level (R-E7)
-  if (mode_ == Mode::J60) {
-    const int range = sw(W_RANGE);
-    const double rangeC = range == 0 ? k::kRangeCents16 : range == 2 ? k::kRangeCents4 : 0.0;
-    const double cents = 100.0 * (note - 69) + rangeC + (perf(P_OCT_TRANSPOSE) - 1) * 1200.0 + 100.0 * vc.porta;
-    vc.baseInc60 = 440.0 * dm::exp2(cents / 1200.0) / fo_;
-    vc.cutCur = voiceCutoffBase60(vc);
-    vc.cutDelta = 0.0;
-  }
+  const double cents = 100.0 * (note - 69) + (perf(P_OCT_TRANSPOSE) - 1) * 1200.0 + 100.0 * vc.porta;
+  vc.baseInc60 = 440.0 * dm::exp2(cents / 1200.0) / fo_;
+  vc.cutCur = voiceCutoffBase60(vc);
+  vc.cutDelta = 0.0;
 }
 
 void Engine::releaseVoice(Voice& vc) {
@@ -513,28 +365,12 @@ void Engine::assignNoteOn(uint32_t key, int note, int vel) {
   startNote(v_[vi], key, note, vel, true);
 }
 
-void Engine::unisonUpdate(bool retrigger) {
-  // the most recent still-held key
-  const KeyEntry* top = nullptr;
-  for (int i = 0; i < nKeys_; ++i) {
-    const KeyEntry& e = keys_[i];
-    if (!keyGate(e)) continue;
-    if (!top || e.order > top->order) top = &e;
-  }
-  if (!top) {
-    for (Voice& vc : v_) releaseVoice(vc);
-    return;
-  }
-  if (!retrigger) return;
-  for (Voice& vc : v_) startNote(vc, top->key, top->note, top->vel, true);
-}
-
 void Engine::noteOn(uint32_t key, int note, int vel) {
   // R-E8: the state before this note-on (a HOLD-set replacement below releases latched voices first)
   const bool idle = !anyHeld() && !arpRunning();
   KeyEntry* e = findKey(key);
-  // HOLD (60): a new key while no keys are physically down replaces the HOLD set
-  if (mode_ == Mode::J60 && holdOn_) {
+  // HOLD: a new key while no keys are physically down replaces the HOLD set
+  if (holdOn_) {
     bool anyDown = false;
     for (int i = 0; i < nKeys_; ++i)
       if (keys_[i].down && keys_[i].key != key) anyDown = true;
@@ -569,7 +405,7 @@ void Engine::noteOn(uint32_t key, int note, int vel) {
   e->pedal = false;
   e->vel = vel;
   e->order = ++keyOrder_;
-  if (mode_ == Mode::J60 && holdOn_ && !e->hold) {
+  if (holdOn_ && !e->hold) {
     e->hold = true;
     e->holdOrder = e->order;
     // at most 6 notes: keep the newest 6
@@ -600,10 +436,6 @@ void Engine::noteOn(uint32_t key, int note, int vel) {
     arpRebuild();
     return;
   }
-  if (mode_ == Mode::J106 && perf(P_KEY_MODE) == 2) {
-    unisonUpdate(true);
-    return;
-  }
   assignNoteOn(key, note, vel);
 }
 
@@ -619,18 +451,9 @@ void Engine::refreshKeyGate(uint32_t key) {
   KeyEntry* e = findKey(key);
   if (!e) return;
   if (keyGate(*e)) return;
-  const bool wasTop = [&] {
-    for (int i = 0; i < nKeys_; ++i)
-      if (keyGate(keys_[i]) && keys_[i].order > e->order) return false;
-    return true;
-  }();
   removeKey(key);
   if (arpOn()) {
     arpRebuild();
-    return;
-  }
-  if (mode_ == Mode::J106 && perf(P_KEY_MODE) == 2) {
-    unisonUpdate(wasTop);
     return;
   }
   const int vi = findVoiceForKey(key);
@@ -654,9 +477,6 @@ void Engine::pedal(bool down) {
 void Engine::holdChanged(bool on) {
   if (on == holdOn_) return;
   holdOn_ = on;
-  // HOLD is a 60-mode setting: in 106 mode it only takes effect after a switch to 60 mode, which starts
-  // with an empty HOLD set (§4.2, F-12)
-  if (mode_ != Mode::J60) return;
   if (on) {
     for (int i = 0; i < nKeys_; ++i)
       if (keys_[i].down) {
@@ -683,7 +503,6 @@ void Engine::allNotes(bool soundOff, uint32_t /*sourceMask*/) {
       vc.active = false;
       vc.stage = 0;
       vc.env = 0.0;
-      vc.envRc = 0.0;
       vc.gate = 0.0;
     } else {
       releaseVoice(vc);
@@ -723,45 +542,8 @@ void Engine::releaseSource(uint32_t source) {
   for (int i = 0; i < n; ++i) {
     const int vi = findVoiceForKey(release[i]);
     removeKey(release[i]);
-    if (mode_ == Mode::J106 && perf(P_KEY_MODE) == 2) continue;
     if (vi >= 0) releaseVoice(v_[vi]);
   }
-  if (mode_ == Mode::J106 && perf(P_KEY_MODE) == 2) unisonUpdate(true);
-}
-
-void Engine::keyModeChanged() {
-  for (Voice& vc : v_) {
-    releaseVoice(vc);
-    vc.hasPitch = false;
-  }
-  nKeys_ = 0;
-}
-
-void Engine::switchMode(Mode m) {
-  for (Voice& vc : v_) {
-    releaseVoice(vc);
-    vc.hasPitch = false;
-    vc.porta = 0.0;
-    vc.portaTicks = 0;
-  }
-  nKeys_ = 0;  // keys still down do not re-sound; HOLD set cleared
-  arpCount_ = 0;
-  arpPatternLen_ = 0;
-  arpStopNote();
-  arpNextTime_ = -1.0;
-  arpWasRunning_ = false;
-  if (m == mode_) return;
-  mode_ = m;
-  if (m == Mode::J106) {
-    // initialise the firmware-path CVs from the current analog state
-    for (Voice& vc : v_) {
-      vc.envRc = vc.env;
-      vc.lfcRc = vc.cutCur;
-    }
-  } else {
-    for (Voice& vc : v_) vc.cutCur = vc.lfcRc;
-  }
-  nextBoundary_ = pos_;
 }
 
 void Engine::setLfoTrig(bool held) {
@@ -770,7 +552,7 @@ void Engine::setLfoTrig(bool held) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// arpeggio (60 mode, R-E11, F-8)
+// arpeggio (R-E11, F-8)
 
 void Engine::arpRebuild() {
   bool present[128] = {};
@@ -963,8 +745,7 @@ void Engine::clockStart() {
 }
 
 void Engine::arpChanged(bool on) {
-  // a 60-mode setting: no effect in 106 mode; in 60 mode the arpeggio starts on the next note-on (§4.2, F-12)
-  if (mode_ != Mode::J60) return;
+  // the arpeggio starts on the next note-on (§4.2)
   if (on) {
     // directly sounding notes become arpeggio notes
     for (Voice& vc : v_)
@@ -1002,9 +783,9 @@ struct Engine::VoiceCtx {
 // Constants shared by all voices for one segment.
 struct Engine::SegCtx {
   const BlepTable* bt;
-  bool is106, gateMode, hpFlat, shelf;
+  bool gateMode, hpFlat, shelf;
   int pwmSrc, iters;
-  double shelfK, z1, z2, rcA, gateStep, S, incMin, incMax, fcMax, kfb, gin, dn;
+  double shelfK, z1, z2, gateStep, S, incMin, incMax, fcMax, kfb, gin, dn;
   long base;
 };
 
@@ -1019,7 +800,7 @@ void Engine::makeVoiceCtx(const Voice& vc, int vi, VoiceCtx& c) const {
   const double pol = sw(W_VCF_POL) ? -1.0 : 1.0;
   c.envOct = k::kEnvDepth60Oct * byte(B_VCF_ENV) * pol;
   c.vcaGain = byte(B_VCA_LEVEL) * dm::dbToGain(vc.uVca * k::kVarVcaDb * var) * vc.velGain;
-  c.sawJump = mode_ == Mode::J106 ? -2.0 * c.sawW : 2.0 * c.sawW;
+  c.sawJump = 2.0 * c.sawW;
   c.hv = (hooks.voice < 0 || hooks.voice == vi);
   c.capThis = hooks.voice == vi || (hooks.voice < 0 && vi == 0);
   c.vi = vi;
@@ -1027,16 +808,14 @@ void Engine::makeVoiceCtx(const Voice& vc, int vi, VoiceCtx& c) const {
 
 void Engine::makeSegCtx(SegCtx& s) const {
   s.bt = blep_;
-  s.is106 = mode_ == Mode::J106;
   s.pwmSrc = sw(W_PWM_SRC);
   s.gateMode = sw(W_VCA_MODE) == 1;
   const int hpf = sw(W_HPF);
-  s.hpFlat = s.is106 ? hpf == 1 : hpf == 0;
-  s.shelf = s.is106 ? hpf == 0 : hpf == kHpfBassBoost;
+  s.hpFlat = hpf == 0;
+  s.shelf = hpf == kHpfBassBoost;
   s.shelfK = dm::dbToGain(k::kShelfHfGainDb);
   s.z1 = k::kShelfZero1Hz / k::kShelfPole1Hz;
   s.z2 = k::kShelfZero2Hz / k::kShelfPole2Hz;
-  s.rcA = 1.0 - dm::exp(-1.0 / (k::kRc106TauS * fo_));
   s.gateStep = 1.0 / (k::kGateRampS * fo_);
   s.S = byte(B_ENV_S);
   s.incMin = k::kPitchMinHz60 / fo_;
@@ -1052,12 +831,11 @@ void Engine::makeSegCtx(SegCtx& s) const {
 // One oversampled sample of one voice (DCO -> DC block -> HPF -> VCF -> VCA); returns its output.
 VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const SegCtx& sc, int i, double& xOut, double& gOut) {
   const BlepTable& bt = *sc.bt;
-  const bool is106 = sc.is106;
   const double sawW = c.sawW, pulseW = c.pulseW, subW = c.subW, noiseW = c.noiseW, dutyBase = c.dutyBase;
   const int pwmSrc = sc.pwmSrc;
   const double pwmAmt = c.pwmAmt, envOct = c.envOct, vcaGain = c.vcaGain, sawJump = c.sawJump;
   const bool gateMode = sc.gateMode, hpFlat = sc.hpFlat, shelf = sc.shelf;
-  const double shelfK = sc.shelfK, z1 = sc.z1, z2 = sc.z2, rcA = sc.rcA, gateStep = sc.gateStep, S = sc.S;
+  const double shelfK = sc.shelfK, z1 = sc.z1, z2 = sc.z2, gateStep = sc.gateStep, S = sc.S;
   const double incMin = sc.incMin, incMax = sc.incMax, fcMax = sc.fcMax;
   const int iters = sc.iters;
   const double kfb = sc.kfb, gin = sc.gin, dn = sc.dn;
@@ -1068,18 +846,16 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
     // ---- envelope and gate
     if (vc.forceEnv) {
       vc.env = vc.forcedEnv;
-    } else if (!is106) {
-      if (vc.stage == 1) {
-        vc.env += (k::kAttackTarget60 - vc.env) * vc.cA + dn;
-        if (vc.env >= 1.0) {
-          vc.env = 1.0;
-          vc.stage = 2;
-        }
-      } else if (vc.stage == 2) {
-        vc.env += (S - vc.env) * vc.cD + dn;
-      } else if (vc.stage == 3) {
-        vc.env -= vc.env * vc.cR - dn;
+    } else if (vc.stage == 1) {
+      vc.env += (k::kAttackTarget60 - vc.env) * vc.cA + dn;
+      if (vc.env >= 1.0) {
+        vc.env = 1.0;
+        vc.stage = 2;
       }
+    } else if (vc.stage == 2) {
+      vc.env += (S - vc.env) * vc.cD + dn;
+    } else if (vc.stage == 3) {
+      vc.env -= vc.env * vc.cR - dn;
     }
     if (vc.held) {
       vc.gate += gateStep;
@@ -1088,25 +864,13 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
       vc.gate -= gateStep;
       if (vc.gate < 0.0) vc.gate = 0.0;
     }
-    if (is106) vc.envRc += (vc.env - vc.envRc) * rcA + dn;
     // ---- pitch
-    double inc;
-    if (is106) {
-      inc = vc.inc;
-    } else {
-      inc = vc.baseInc60 * mult_[i];
-      if (inc < incMin) inc = incMin;
-      if (inc > incMax) inc = incMax;
-      vc.inc = inc;
-    }
+    double inc = vc.baseInc60 * mult_[i];
+    if (inc < incMin) inc = incMin;
+    if (inc > incMax) inc = incMax;
+    vc.inc = inc;
     // ---- duty
-    double cv;
-    if (is106) {
-      vc.pwmRc += (vc.pwmTarget - vc.pwmRc) * rcA + dn;
-      cv = vc.pwmRc;
-    } else {
-      cv = pwmSrc == 0 ? pwmAmt * k::pwmLfoCv(lfoPwm_[i]) : pwmSrc == 2 ? pwmAmt * vc.env : pwmAmt;
-    }
+    const double cv = pwmSrc == 0 ? pwmAmt * k::pwmLfoCv(lfoPwm_[i]) : pwmSrc == 2 ? pwmAmt * vc.env : pwmAmt;
     const double duty = dutyBase + k::kDutySpan * cv;
     // ---- DCO
     const uint32_t n = vc.ringPos;
@@ -1134,7 +898,6 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
         bt.add(vc.ring, n, fr, -2.0 * pulseW);
         vc.pulseHigh = false;
       }
-      if (is106) vc.inc = vc.incNext;  // counter reload: the new divisor takes effect (CA)
     } else {
       if (vc.pulseHigh && p >= duty) {
         double fr = (p - duty) / inc;
@@ -1148,7 +911,7 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
       }
     }
     vc.phase = p;
-    const double saw = is106 ? (2.0 * p - 1.0) : (1.0 - 2.0 * p);
+    const double saw = 1.0 - 2.0 * p;
     const double pul = vc.pulseHigh ? 1.0 : -1.0;
     vc.ring[n & BlepTable::kMask] += sawW * saw + pulseW * pul + subW * vc.sub;
     const uint32_t o = (n - static_cast<uint32_t>(bt.delay())) & BlepTable::kMask;
@@ -1180,14 +943,8 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
     if (hv && H.injVcfIn) x = H.injVcfIn[base + i];
     if (capThis && H.capVcfIn) H.capVcfIn[base + i] = x;
     // ---- VCF
-    double lf;
-    if (is106) {
-      vc.lfcRc += (vc.lfcTarget - vc.lfcRc) * rcA + dn;
-      lf = vc.lfcRc;
-    } else {
-      vc.cutCur += vc.cutDelta;
-      lf = vc.cutCur + envOct * vc.env;
-    }
+    vc.cutCur += vc.cutDelta;
+    const double lf = vc.cutCur + envOct * vc.env;
     if (lf != vc.lastLf) {
       double f = dm::exp2(lf);
       if (f < k::kVcfMinHz) f = k::kVcfMinHz;
@@ -1211,27 +968,20 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
 
 // The part of the voice after the VCF (VCA, captures); returns the voice output.
 VJN6_ALWAYS_INLINE double Engine::stepVoiceC(Voice& vc, const VoiceCtx& c, const SegCtx& sc, int i, double y) {
-  const bool is106 = sc.is106, gateMode = sc.gateMode;
+  const bool gateMode = sc.gateMode;
   const double vcaGain = c.vcaGain;
   EngineHooks& H = hooks;
   const bool hv = c.hv, capThis = c.capThis;
   const int vi = c.vi;
   const long base = sc.base;
-  const double envV = is106 ? vc.envRc : vc.env;
   const double fc = vc.lastFc;
     if (hv && H.injVcfOut) y = H.injVcfOut[base + i];
     if (capThis && H.capVcfOut) H.capVcfOut[base + i] = y;
     if (capThis && H.capCut) H.capCut[base + i] = fc;
     // ---- VCA
-    double gv;
-    if (gateMode) {
-      gv = vc.gate;
-    } else {
-      gv = is106 ? pnp(envV) : envV;
-    }
+    double gv = gateMode ? vc.gate : vc.env;
     if (vc.forceVcaOpen) gv = 1.0;
     if (capThis && H.capEnv) H.capEnv[base + i] = vc.env;
-    if (capThis && H.capEnvRc) H.capEnvRc[base + i] = envV;
     if (capThis && H.capVca) H.capVca[base + i] = gv;
     const double vout = y * gv * vcaGain;
     if (capThis && H.capVoiceOut) H.capVoiceOut[base + i] = vout;
@@ -1257,13 +1007,11 @@ void Engine::renderSegment(float* L, float* R, int n) {
     for (int i = 0; i < n; ++i) intFinal_.interpolate(noiseHost_[i], noise2_[2 * i], noise2_[2 * i + 1]);
     for (int j = 0; j < 2 * n; ++j) intFirst_.interpolate(noise2_[j], noiseOs_[2 * j], noiseOs_[2 * j + 1]);
   }
-  if (mode_ == Mode::J60) {
-    for (int m = 0; m < nOs; ++m) {
-      multVal_ += multDelta_;
-      mult_[m] = multVal_;
-      lfoPwmVal_ += lfoPwmDelta_;
-      lfoPwm_[m] = lfoPwmVal_;
-    }
+  for (int m = 0; m < nOs; ++m) {
+    multVal_ += multDelta_;
+    mult_[m] = multVal_;
+    lfoPwmVal_ += lfoPwmDelta_;
+    lfoPwm_[m] = lfoPwmVal_;
   }
   // all six voices advance together sample by sample (independent dependency chains overlap);
   // the bus sums them in voice order

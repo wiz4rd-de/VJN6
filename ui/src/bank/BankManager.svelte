@@ -4,15 +4,12 @@
   import { app } from '../model.svelte';
   import Overlay from '../overlay/Overlay.svelte';
   import { NUM_SLOTS, Perf, slotDisplay } from '../protocol';
-  import { sendPatchBlockReason } from './sendPatch';
 
   const DRAG_TYPE = 'application/x-vjn6-slot';
 
   const core = $derived(app.core);
-  const is106 = $derived(app.is106);
   const slots = Array.from({ length: NUM_SLOTS }, (_, i) => i + 1);
   const protect = $derived((core?.perf[Perf.PROTECT] ?? 1) !== 0);
-  const sendReason = $derived(sendPatchBlockReason(app.core, app.env));
 
   let editing = $state<number | null>(null);
   let editText = $state('');
@@ -143,7 +140,7 @@
   const editLabel = $derived.by(() => {
     if (!core) return '';
     if (core.manual) return 'MANUAL';
-    return slotDisplay(core.slot, is106) ?? `slot ${core.slot}`;
+    return slotDisplay(core.slot) ?? `slot ${core.slot}`;
   });
 </script>
 
@@ -151,7 +148,6 @@
   <div class="bm">
     <header>
       <h2>BANK</h2>
-      <span class="mode">{is106 ? '106' : '60'} mode</span>
     </header>
 
     <div class="list-head" aria-hidden="true">
@@ -159,11 +155,11 @@
     </div>
     <div class="list" bind:this={listEl} role="listbox" aria-label="Bank slots" data-testid="bank-list">
       {#each slots as slot (slot)}
-        {@const disp = slotDisplay(slot, is106)}
+        {@const disp = slotDisplay(slot)}
         <div
           class="row"
           class:current={core?.slot === slot}
-          class:grey={!is106 && slot > 56}
+          class:grey={slot > 56}
           class:drop={dropTarget === slot}
           role="option"
           tabindex={focusRow === slot ? 0 : -1}
@@ -264,14 +260,6 @@
       >
       <button
         type="button"
-        data-testid="bm-send-patch"
-        aria-disabled={sendReason ? 'true' : 'false'}
-        title={sendReason || undefined}
-        data-disabled-reason={sendReason}
-        onclick={() => !sendReason && app.send({ t: 'sendPatch' })}>Send patch</button
-      >
-      <button
-        type="button"
         class="toggle"
         aria-pressed={protect}
         data-testid="bm-protect"
@@ -309,10 +297,6 @@
     font-size: 22px;
     font-weight: 600;
     letter-spacing: 0.12em;
-  }
-  .mode {
-    color: var(--legend-dim);
-    font-size: 14px;
   }
   .list-head,
   .row {
@@ -430,11 +414,6 @@
   }
   aside button:hover {
     background: rgba(236, 232, 220, 0.14);
-  }
-  aside button[aria-disabled='true'] {
-    color: var(--legend-dim);
-    background: transparent;
-    cursor: not-allowed;
   }
   .toggle[aria-pressed='true'] {
     border-color: var(--lamp-on);

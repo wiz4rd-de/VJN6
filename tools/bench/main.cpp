@@ -1,6 +1,6 @@
 // VJN6 render benchmark (SPEC §9.1, AC-N1.1).
 //
-// 106 mode, six voices in UNISON (key mode 2, the worst case) playing the original BRASS patch of the
+// six voices (a six-note chord, with portamento on) playing the original BRASS patch of the
 // default bank (slot 58 since v3.2, §15.3; selected by name, since the factory `Brass` in slot 7 is a
 // different patch; Chorus I), 2x oversampling, 48 kHz, 10 s of audio rendered in 128-sample blocks;
 // the median of 5 runs is reported as % of real time and as microseconds per 128-sample block.
@@ -49,9 +49,8 @@ int brassSlot() {
 // Puts a fresh instrument into the benchmark configuration through the public command API and
 // checks the result in the published snapshot.
 bool configure(Instrument& inst, int brass, std::vector<float>& L, std::vector<float>& R) {
-  inst.post(Command::setSetting(vjn6::S_MODE, 1));
   inst.post(Command::setSetting(vjn6::S_OVERSAMPLE, 2));
-  inst.post(Command::setPerf(vjn6::P_KEY_MODE, 2, Source::Overlay));
+  inst.post(Command::setPerf(vjn6::P_PORTA_ON, 1, Source::Overlay));
   inst.post(Command::selectSlot(brass, Source::Overlay));
   // 0.1 s settles the commands (they act at the first control boundary).
   for (int i = 0; i < 38; ++i) inst.render(L.data(), R.data(), kBlock);
@@ -61,14 +60,14 @@ bool configure(Instrument& inst, int brass, std::vector<float>& L, std::vector<f
   auto s = std::make_unique<Snapshot>();
   inst.snapshot(*s);
   const vjn6::Slot& slot = s->bank[brass - 1];
-  const bool ok = s->settings.v[vjn6::S_MODE] == 1 && s->settings.v[vjn6::S_OVERSAMPLE] == 2 &&
-                  s->perf.v[vjn6::P_KEY_MODE] == 2 && s->currentSlot == brass && s->edit == slot.patch &&
+  const bool ok = s->settings.v[vjn6::S_OVERSAMPLE] == 2 &&
+                  s->perf.v[vjn6::P_PORTA_ON] == 1 && s->currentSlot == brass && s->edit == slot.patch &&
                   std::strcmp(slot.name.s, "BRASS") == 0 && s->edit.v[vjn6::W_CHORUS] == 1;
   if (!ok) {
     std::fprintf(stderr,
-                 "benchmark configuration not reached: mode %d, oversample %d, key mode %d, slot %d, "
+                 "benchmark configuration not reached: oversample %d, portamento %d, slot %d, "
                  "slot %d name \"%s\", chorus %d\n",
-                 s->settings.v[vjn6::S_MODE], s->settings.v[vjn6::S_OVERSAMPLE], s->perf.v[vjn6::P_KEY_MODE],
+                 s->settings.v[vjn6::S_OVERSAMPLE], s->perf.v[vjn6::P_PORTA_ON],
                  s->currentSlot, brass, slot.name.s, s->edit.v[vjn6::W_CHORUS]);
   }
   return ok;
@@ -79,7 +78,7 @@ void midi3(Instrument& inst, uint8_t status, int note, int vel) {
   inst.midi(m, 3, 0);
 }
 
-// One run: 10 s of audio; a new note every second (legato, so all six unison voices sound throughout).
+// One run: 10 s of audio; a new six-note chord every second, so all six voices sound throughout.
 // Returns the render time in seconds, or a negative value if the configuration failed.
 double run(int brass, double& peak) {
   auto inst = std::make_unique<Instrument>(kSampleRate, kBlock);
@@ -96,9 +95,11 @@ double run(int brass, double& peak) {
   const auto t0 = std::chrono::steady_clock::now();
   for (long b = 0; b < blocks; ++b) {
     if (b % blocksPerNote == 0) {
+      static const int kChord[] = {0, 4, 7, 12, 16, 19};
       const int next = kNotes[(b / blocksPerNote) % 10];
-      midi3(*inst, 0x90, next, 100);
-      if (current >= 0 && current != next) midi3(*inst, 0x80, current, 0);
+      if (current >= 0)
+        for (int c : kChord) midi3(*inst, 0x80, current + c, 0);
+      for (int c : kChord) midi3(*inst, 0x90, next + c, 100);
       current = next;
     }
     inst->render(L.data(), R.data(), kBlock);
@@ -119,7 +120,7 @@ int main() {
     std::printf("the default bank has no patch named BRASS\n");
     return 1;
   }
-  std::printf("VJN6 benchmark (%s): 106 mode, UNISON x6, BRASS (slot %d), Chorus I, 2x oversampling, %.0f Hz, %.0f s, "
+  std::printf("VJN6 benchmark (%s): six voices, BRASS (slot %d), Chorus I, 2x oversampling, %.0f Hz, %.0f s, "
               "%d-sample blocks, median of %d runs\n",
               kBuild, brass, kSampleRate, kSeconds, kBlock, kRuns);
   std::vector<double> times;

@@ -17,15 +17,15 @@ export function clamp(v: number, lo: number, hi: number): number {
 }
 
 /**
- * Starts a vertical relative drag on pointerdown. Up increases. `pxPerStep` overrides the step
- * size (the 106 HPF slider snaps to its 4 positions). Calls `end` once on release.
+ * Starts a vertical relative drag on pointerdown. Up increases. Calls `end` once on
+ * release.
  */
 export function startVerticalDrag(
   e: PointerEvent,
   el: HTMLElement,
   access: ValueAccess,
   scale: () => number,
-  opts: { pxPerStep?: (fine: boolean) => number; begin?: () => void; end?: () => void } = {},
+  opts: { begin?: () => void; end?: () => void } = {},
 ): void {
   if (e.button !== 0) return;
   e.preventDefault();
@@ -44,7 +44,7 @@ export function startVerticalDrag(
     const dy = (ev.clientY - lastY) / Math.max(scale(), 0.01);
     lastY = ev.clientY;
     const fine = ev.ctrlKey || ev.metaKey;
-    const per = opts.pxPerStep ? opts.pxPerStep(fine) : fine ? PX_PER_STEP_FINE : PX_PER_STEP;
+    const per = fine ? PX_PER_STEP_FINE : PX_PER_STEP;
     acc += -dy / per;
     const steps = Math.trunc(acc);
     if (steps === 0) return;

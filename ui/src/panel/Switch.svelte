@@ -1,19 +1,19 @@
 <script lang="ts">
   // A vertical slide switch with n positions (§5.2). Click a position (R-U1); Up/Down move one
-  // position (R-U1a). Tooltip: the legend (R-P5); the 60 HPF switch also names its corner.
+  // position (R-U1a). Tooltip: the legend (R-P5); the HPF switch also names its corner.
   import { app } from '../model.svelte';
   import { effectiveSwitch, Field } from '../protocol';
   import { fieldTooltip } from './format';
   import { SWITCH_STEP, SWITCH_W, type SwitchDef } from './layout';
 
-  let { def, is106 }: { def: SwitchDef; is106: boolean } = $props();
+  let { def }: { def: SwitchDef } = $props();
 
-  const positions = $derived(is106 && def.positions106 ? def.positions106 : def.positions);
+  const positions = $derived(def.positions);
   const isField = $derived('field' in def.target);
   const value = $derived.by(() => {
     const c = app.core;
     if (!c) return 0;
-    if ('field' in def.target) return effectiveSwitch(def.target.field, c.edit[def.target.field] ?? 0, is106);
+    if ('field' in def.target) return effectiveSwitch(def.target.field, c.edit[def.target.field] ?? 0);
     return c.perf[def.target.perf] ?? 0;
   });
   const index = $derived(Math.max(0, positions.findIndex((p) => p.value === value)));
@@ -21,7 +21,7 @@
   const values = $derived(positions.map((p) => p.value));
   const tooltip = () =>
     'field' in def.target && def.target.field === Field.HPF
-      ? fieldTooltip(def.aria, Field.HPF, value, is106, app.core?.edit ?? [])
+      ? fieldTooltip(def.aria, Field.HPF, value, app.core?.edit ?? [])
       : def.aria;
 
   let el: HTMLDivElement | undefined = $state();

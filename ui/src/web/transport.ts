@@ -161,10 +161,6 @@ export class WebTransport implements Transport {
     const now = performance.now();
     const toUi: CoreMessage[] = [];
     for (const m of msgs) {
-      if (m.t === 'midiOut') {
-        this.midi?.sendOut(m.bytes);
-        continue;
-      }
       if (m.t === 'state') {
         // the core's state sequence number is the change signal for the save timing (F-13)
         if (this.lastSeq !== null && m.seq !== this.lastSeq) this.sched.change(now);
@@ -216,10 +212,7 @@ export class WebTransport implements Transport {
       build: 'web',
       midiAvailable: !!m?.available,
       sysexPermitted: !!m?.sysex,
-      midiOutAvailable: !!m?.outputAvailable(),
       inputs: m?.inputs() ?? [],
-      outputs: m?.outputs() ?? [],
-      output: m?.output() ?? '',
       saveError: '',
       midiPending: !this.started || !!m?.pending,
     };

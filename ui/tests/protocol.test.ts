@@ -2,10 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { base64, DesktopTransport, hasJuceBackend, unbase64 } from '../src/bridge';
 import { effectiveSwitch, Field, ledTooltip, parseBatch, slotDisplay } from '../src/protocol';
 import { noticeText, shortenMiddle } from '../src/bank/notices';
-import { REASON_MODE, REASON_OUTPUT, REASON_SYSEX, sendPatchBlockReason } from '../src/bank/sendPatch';
 import { handleShortcut } from '../src/shortcuts';
 import { SaveScheduler } from '../src/web/storage';
-import type { CoreState, EnvInfo } from '../src/protocol';
 
 describe('bridge message parsing', () => {
   it('accepts the desktop payload: an array of JSON message strings', () => {
@@ -15,7 +13,7 @@ describe('bridge message parsing', () => {
 
   it('accepts that array as one JSON string, and the web poll result (array of objects)', () => {
     expect(parseBatch('["{\\"t\\":\\"status\\",\\"text\\":\\"a\\"}"]')).toEqual([{ t: 'status', text: 'a' }]);
-    expect(parseBatch('[{"t":"midiOut","bytes":[144,60,64]}]')).toEqual([{ t: 'midiOut', bytes: [144, 60, 64] }]);
+    expect(parseBatch('[{"t":"notice","kind":"loaded","file":"x"}]')).toEqual([{ t: 'notice', kind: 'loaded', file: 'x' }]);
     expect(parseBatch('[]')).toEqual([]);
     expect(parseBatch('')).toEqual([]);
   });
@@ -68,33 +66,27 @@ describe('desktop transport (JUCE native integration)', () => {
 });
 
 describe('slot display, LED tooltip and switch readings', () => {
-  it('shows slots per mode (§2)', () => {
-    expect(slotDisplay(1, true)).toBe('A11');
-    expect(slotDisplay(64, true)).toBe('A88');
-    expect(slotDisplay(65, true)).toBe('B11');
-    expect(slotDisplay(128, true)).toBe('B88');
-    expect(slotDisplay(23, false)).toBe('37');
-    expect(slotDisplay(56, false)).toBe('78');
-    expect(slotDisplay(57, false)).toBeNull();
+  it('shows slots 1-56 as bank and patch, 57-128 not at all (§2)', () => {
+    expect(slotDisplay(1)).toBe('11');
+    expect(slotDisplay(23)).toBe('37');
+    expect(slotDisplay(56)).toBe('78');
+    expect(slotDisplay(57)).toBeNull();
+    expect(slotDisplay(128)).toBeNull();
   });
 
   it('LED tooltip shows the full slot and name (§5.3)', () => {
-    expect(ledTooltip({ manual: false, slot: 19, name: 'BRASS', mode: 1 })).toBe('A33 BRASS');
-    expect(ledTooltip({ manual: false, slot: 19, name: 'BRASS', mode: 0 })).toBe('33 BRASS');
-    expect(ledTooltip({ manual: false, slot: 73, name: 'PAD', mode: 0 })).toBe('slot 73 PAD');
-    expect(ledTooltip({ manual: true, slot: 73, name: 'BRASS', mode: 0 })).toBe('MANUAL BRASS');
-    expect(ledTooltip({ manual: false, slot: 2, name: '', mode: 0 })).toBe('12');
+    expect(ledTooltip({ manual: false, slot: 19, name: 'BRASS' })).toBe('33 BRASS');
+    expect(ledTooltip({ manual: false, slot: 73, name: 'PAD' })).toBe('slot 73 PAD');
+    expect(ledTooltip({ manual: true, slot: 73, name: 'BRASS' })).toBe('MANUAL BRASS');
+    expect(ledTooltip({ manual: false, slot: 2, name: '' })).toBe('12');
   });
 
-  it('reads switch fields per mode (§4.1)', () => {
-    expect(effectiveSwitch(Field.CHORUS, 3, true)).toBe(1);
-    expect(effectiveSwitch(Field.CHORUS, 3, false)).toBe(3);
-    expect(effectiveSwitch(Field.PWM_SRC, 2, true)).toBe(1);
-    expect(effectiveSwitch(Field.SUB, 0, true)).toBe(1);
-    expect(effectiveSwitch(Field.RANGE, 9, true)).toBe(0);
-    expect(effectiveSwitch(Field.RANGE, 2, true)).toBe(2);
-    // 60 mode reads W0 as 8′ whatever is stored (C-2)
-    for (const w0 of [0, 1, 2, 9]) expect(effectiveSwitch(Field.RANGE, w0, false)).toBe(1);
+  it('reads an out-of-range switch field as 0 (§4.1)', () => {
+    expect(effectiveSwitch(Field.CHORUS, 3)).toBe(3);
+    expect(effectiveSwitch(Field.CHORUS, 4)).toBe(0);
+    expect(effectiveSwitch(Field.PWM_SRC, 2)).toBe(2);
+    expect(effectiveSwitch(Field.HPF, 4)).toBe(4);
+    expect(effectiveSwitch(Field.HPF, 5)).toBe(0);
   });
 });
 
@@ -117,31 +109,6 @@ describe('bank-manager notices (§5.5)', () => {
     expect(noticeText('loaded', 'BRASS.vjn6')).toBe('Loaded BRASS.vjn6');
     expect(noticeText('writeFailed', '/tmp/x')).toBe('Could not write /tmp/x');
     expect(noticeText('renamed', '')).toBe('');
-  });
-});
-
-describe('Send patch availability (§5.5)', () => {
-  const core = (mode: number, fn: number) => ({ mode, perf: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, fn, 1] }) as unknown as CoreState;
-  const env = (o: Partial<EnvInfo>): EnvInfo => ({
-    build: 'web',
-    midiOutAvailable: true,
-    sysexPermitted: true,
-    midiAvailable: true,
-    inputs: [],
-    outputs: [],
-    output: '',
-    saveError: '',
-    ...o,
-  });
-
-  it('is enabled only in 106 mode with function III, an output and SysEx', () => {
-    expect(sendPatchBlockReason(core(1, 3), env({}))).toBe('');
-    expect(sendPatchBlockReason(core(0, 3), env({}))).toBe(REASON_MODE);
-    expect(sendPatchBlockReason(core(1, 2), env({}))).toBe(REASON_MODE);
-    expect(sendPatchBlockReason(core(1, 3), env({ midiOutAvailable: false }))).toBe(REASON_OUTPUT);
-    expect(sendPatchBlockReason(core(1, 3), env({ midiAvailable: false, midiOutAvailable: false }))).toBe(REASON_OUTPUT);
-    expect(sendPatchBlockReason(core(1, 3), env({ sysexPermitted: false }))).toBe(REASON_SYSEX);
-    expect(sendPatchBlockReason(core(1, 3), env({ sysexPermitted: false, midiOutAvailable: false }))).toBe(REASON_SYSEX);
   });
 });
 

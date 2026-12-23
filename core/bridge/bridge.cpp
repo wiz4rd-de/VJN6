@@ -13,9 +13,8 @@ namespace {
 using json::JParser;
 using json::JValue;
 
-const char* kButtons[] = {"range", "pulse", "saw", "sub", "chorusOff", "chorusI", "chorusII", "portamento",
-                          "hold", "arpOn", "bank", "group", "patch", "manual", "write", "poly1", "poly2",
-                          "keyTranspose", "lfoTrig"};
+const char* kButtons[] = {"pulse", "saw", "sub", "chorusOff", "chorusI", "chorusII", "portamento",
+                          "hold", "arpOn", "bank", "patch", "manual", "write", "lfoTrig"};
 constexpr int kNumButtons = sizeof(kButtons) / sizeof(kButtons[0]);
 
 int buttonIndex(const std::string& s) {
@@ -151,7 +150,6 @@ std::string Bridge::snapshotJson(const Snapshot& s, bool withBank) {
   std::string o;
   o.reserve(withBank ? 16384 : 1024);
   o += "{\"t\":\"state\",\"seq\":" + std::to_string(s.seq);
-  o += ",\"mode\":" + std::to_string(s.settings.v[S_MODE]);
   o += ",\"edit\":";
   appendPatch(o, s.edit);
   o += ",\"name\":";
@@ -162,7 +160,6 @@ std::string Bridge::snapshotJson(const Snapshot& s, bool withBank) {
   o += std::string(",\"manual\":") + (s.manual ? "true" : "false");
   o += ",\"slot\":" + std::to_string(s.currentSlot);
   o += ",\"pendingBank\":" + std::to_string(s.pendingBank);
-  o += ",\"pendingGroup\":" + std::to_string(s.pendingGroup);
   o += ",\"perf\":";
   appendIntArray(o, s.perf.v, P_COUNT);
   o += ",\"settings\":";
@@ -177,9 +174,7 @@ std::string Bridge::snapshotJson(const Snapshot& s, bool withBank) {
   o += ",\"blinking\":";
   appendBits(o, s.buttonBlink);
   o += std::string(",\"writeArmed\":") + (s.writeArmed ? "true" : "false");
-  o += std::string(",\"ktArmed\":") + (s.ktArmed ? "true" : "false");
   o += std::string(",\"lfoTrig\":") + (s.lfoTrigHeld ? "true" : "false");
-  o += std::string(",\"push\":") + (s.push ? "true" : "false");
   o += ",\"lever\":" + std::to_string(static_cast<int>(s.lever * 8191.0f + (s.lever >= 0 ? 0.5f : -0.5f)));
   o += ",\"latency\":" + std::to_string(s.latency);
   o += ",\"bankVersion\":" + std::to_string(s.bankVersion);
@@ -228,11 +223,10 @@ bool Bridge::commandFromJson(const std::string& text, Command& c) {
     c.src = getSrc(v, Source::Panel);
     c.f = static_cast<float>(static_cast<double>(getInt(v, "v")) / 8191.0);
     c.flags = static_cast<uint8_t>(getBool(v, "drag") ? 1 : 0);
-    if (v.get("push")) c.flags = static_cast<uint8_t>(c.flags | 4 | (getBool(v, "push") ? 2 : 0));
     return true;
   }
-  if (t == "push" || t == "pedal") {
-    c.type = t == "push" ? CommandType::Push : CommandType::Pedal;
+  if (t == "trig" || t == "pedal") {
+    c.type = t == "trig" ? CommandType::TrigKey : CommandType::Pedal;
     c.src = Source::Keyboard;
     c.b = getBool(v, "on") ? 1 : 0;
     return true;
@@ -281,11 +275,6 @@ bool Bridge::commandFromJson(const std::string& text, Command& c) {
     c.type = CommandType::SlotToEdit;
     c.src = Source::Overlay;
     c.i = static_cast<int32_t>(getInt(v, "slot"));
-    return true;
-  }
-  if (t == "sendPatch") {
-    c.type = CommandType::SendPatch;
-    c.src = Source::Overlay;
     return true;
   }
   if (t == "releaseAll") {
@@ -406,13 +395,6 @@ void Bridge::poll(std::vector<std::string>& out) {
     if (onEvent) onEvent(e);
     if (e.type == EventType::Notice) {
       out.push_back(notice(noticeKind(static_cast<NoticeKind>(e.a)), lastFile_, e.i, e.j));
-    } else if (e.type == EventType::MidiOut && forwardMidiOut) {
-      std::string o = "{\"t\":\"midiOut\",\"bytes\":[";
-      for (int i = 0; i < e.len; ++i) {
-        if (i) o.push_back(',');
-        o += std::to_string(e.data[i]);
-      }
-      out.push_back(o + "]}");
     }
   }
   auto s = std::make_unique<Snapshot>();

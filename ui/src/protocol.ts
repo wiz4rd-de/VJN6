@@ -33,7 +33,8 @@ export const NUM_SLIDERS = 16;
 export const NUM_FIELDS = 25;
 export const NUM_SLOTS = 128;
 
-/** Performance settings (§4.2), the `Perf` enum. */
+/** Performance settings (§4.2), the `Perf` enum. KEY_MODE, LFO_TRIG_SENS, KEY_TRANSPOSE and
+ * MIDI_FUNCTION are reserved: stored, without effect. */
 export const Perf = {
   KEY_MODE: 0,
   PORTA_ON: 1,
@@ -60,7 +61,7 @@ export const NUM_PERF = 20;
 
 /** §4.4 settings held in the core state, the `SettingId` enum. */
 export const Setting = {
-  MODE: 0,
+  RESERVED0: 0,
   CHORUS_NOISE: 1,
   VARIATION: 2,
   VELOCITY: 3,
@@ -73,28 +74,19 @@ export const NUM_SETTINGS = 8;
 
 /** Button LED bit indices (`ButtonLed`). */
 export const Led = {
-  RANGE16: 0,
-  RANGE8: 1,
-  RANGE4: 2,
-  PULSE: 3,
-  SAW: 4,
-  SUB: 5,
-  CHORUS_OFF: 6,
-  CHORUS_I: 7,
-  CHORUS_II: 8,
-  PORTA: 9,
-  HOLD: 10,
-  ARP: 11,
-  POLY1: 12,
-  POLY2: 13,
-  GROUP_A: 14,
-  GROUP_B: 15,
-  BANK1: 16,
-  PATCH1: 24,
-  MANUAL: 32,
-  WRITE: 33,
-  KEY_TRANSPOSE: 34,
-  LFO_TRIG: 35,
+  PULSE: 0,
+  SAW: 1,
+  SUB: 2,
+  CHORUS_I: 3,
+  CHORUS_II: 4,
+  PORTA: 5,
+  HOLD: 6,
+  ARP: 7,
+  BANK1: 8,
+  PATCH1: 13,
+  MANUAL: 21,
+  WRITE: 22,
+  LFO_TRIG: 23,
 } as const;
 
 /** LED messages (`LedMessage`): §5.4 text and tooltip. */
@@ -107,7 +99,6 @@ export const LED_MESSAGES: Record<number, { text: string; tooltip: string }> = {
 };
 
 export type ButtonName =
-  | 'range'
   | 'pulse'
   | 'saw'
   | 'sub'
@@ -118,13 +109,9 @@ export type ButtonName =
   | 'hold'
   | 'arpOn'
   | 'bank'
-  | 'group'
   | 'patch'
   | 'manual'
   | 'write'
-  | 'poly1'
-  | 'poly2'
-  | 'keyTranspose'
   | 'lfoTrig';
 
 export type ExportKind = 'bankJson' | 'bankSyx' | 'patchJson' | 'patchSyx';
@@ -138,8 +125,8 @@ export type UiMessage =
   | { t: 'setting'; s: number; v: number }
   | { t: 'press'; b: ButtonName; i?: number; shift?: boolean }
   | { t: 'release'; b: ButtonName }
-  | { t: 'lever'; v: number; drag: boolean; push?: boolean; src?: Src }
-  | { t: 'push'; on: boolean }
+  | { t: 'lever'; v: number; drag: boolean; src?: Src }
+  | { t: 'trig'; on: boolean }
   | { t: 'note'; n: number; vel: number }
   | { t: 'pedal'; on: boolean }
   | { t: 'midiIn'; port: number; bytes: number[] }
@@ -148,7 +135,6 @@ export type UiMessage =
   | { t: 'rename'; slot: number; name: string }
   | { t: 'copySlot'; from: number; to: number }
   | { t: 'slotToEdit'; slot: number }
-  | { t: 'sendPatch' }
   | { t: 'releaseAll' }
   | { t: 'message'; m: number }
   | { t: 'loadFile'; name: string; b64: string }
@@ -156,11 +142,10 @@ export type UiMessage =
   // host-only messages (desktop host / web glue)
   | { t: 'openFile' }
   | { t: 'openDevices' }
-  | { t: 'midiOutput'; name: string }
   | { t: 'gesture'; f?: number; p?: number; begin: boolean }
   | { t: 'zoom'; v: number };
 
-export const HOST_ONLY = new Set(['openFile', 'openDevices', 'midiOutput', 'gesture', 'zoom']);
+export const HOST_ONLY = new Set(['openFile', 'openDevices', 'gesture', 'zoom']);
 
 export interface LedState {
   text: string;
@@ -177,7 +162,6 @@ export interface BankEntry {
 /** The `state` message: the complete UI snapshot (R-S3). */
 export interface CoreState {
   seq: number;
-  mode: number;
   edit: number[];
   name: string;
   stored: number[];
@@ -185,16 +169,13 @@ export interface CoreState {
   manual: boolean;
   slot: number;
   pendingBank: number;
-  pendingGroup: number;
   perf: number[];
   settings: number[];
   led: LedState;
   lit: number[];
   blinking: number[];
   writeArmed: boolean;
-  ktArmed: boolean;
   lfoTrig: boolean;
-  push: boolean;
   lever: number;
   latency: number;
   bankVersion: number;
@@ -221,12 +202,9 @@ export type Build = 'plugin' | 'standalone' | 'web';
 
 export interface EnvInfo {
   build: Build;
-  midiOutAvailable: boolean;
   sysexPermitted: boolean;
   midiAvailable: boolean;
   inputs: MidiPortInfo[];
-  outputs: MidiPortInfo[];
-  output: string;
   saveError: string;
 }
 
@@ -235,7 +213,6 @@ export type CoreMessage =
   | ({ t: 'state' } & CoreState)
   | { t: 'notice'; kind: NoticeKind; file: string; i?: number; j?: number }
   | { t: 'exportData'; what: ExportKind; name: string; b64: string }
-  | { t: 'midiOut'; bytes: number[] }
   | { t: 'status'; text: string }
   | ({ t: 'env' } & Partial<EnvInfo>);
 
@@ -288,7 +265,7 @@ export function hasBit(bits: readonly number[] | undefined, bit: number): boolea
   return !!bits && bits.includes(bit);
 }
 
-/** W8 = 4: the 106 bass boost in 60 mode; 106 mode reads it as its own position 0 (§4.1). */
+/** W8 = 4: the bass boost (§4.1). */
 export const HPF_BASS_BOOST = 4;
 
 /** Number of valid values of a switch field (§4.1); a stored value outside is read as 0. */
@@ -307,33 +284,19 @@ export function switchCount(field: number): number {
   }
 }
 
-/** The value of a switch field as the active mode reads it (§4.1). */
-export function effectiveSwitch(field: number, stored: number, is106: boolean): number {
-  let v = stored;
-  if (v >= switchCount(field)) v = 0;
-  if (!is106 && field === Field.RANGE) return 1; // no RANGE in 60 mode: read as 8′ (C-2, §4.1)
-  if (is106) {
-    if (field === Field.SUB) return 1;
-    if (field === Field.CHORUS && v === 3) return 1;
-    if (field === Field.PWM_SRC && v === 2) return 1;
-    if (field === Field.HPF && v === HPF_BASS_BOOST) return 0; // position 0 is the bass boost here
-  }
-  return v;
+/** The value of a switch field as the engine reads it (§4.1). */
+export function effectiveSwitch(field: number, stored: number): number {
+  return stored >= switchCount(field) ? 0 : stored;
 }
 
-/** Slot display per mode (§2 Slot): `A23`, `23`, or null for 60-mode slots 57-128. */
-export function slotDisplay(slot: number, is106: boolean): string | null {
-  if (is106) {
-    const group = slot <= 64 ? 'A' : 'B';
-    const within = (slot - 1) % 64;
-    return `${group}${Math.floor(within / 8) + 1}${(within % 8) + 1}`;
-  }
+/** Slot display (§2 Slot): `23`, or null for slots 57-128. */
+export function slotDisplay(slot: number): string | null {
   if (slot >= 1 && slot <= 56) return `${Math.floor((slot - 1) / 8) + 1}${((slot - 1) % 8) + 1}`;
   return null;
 }
 
-/** The LED tooltip (§5.3): `A23 BRASS`, `23 BRASS`, `slot 73 PAD`, `MANUAL BRASS`. */
-export function ledTooltip(s: Pick<CoreState, 'manual' | 'slot' | 'name' | 'mode'>): string {
-  const where = s.manual ? 'MANUAL' : (slotDisplay(s.slot, s.mode === 1) ?? `slot ${s.slot}`);
+/** The LED tooltip (§5.3): `23 BRASS`, `slot 73 PAD`, `MANUAL BRASS`. */
+export function ledTooltip(s: Pick<CoreState, 'manual' | 'slot' | 'name'>): string {
+  const where = s.manual ? 'MANUAL' : (slotDisplay(s.slot) ?? `slot ${s.slot}`);
   return s.name ? `${where} ${s.name}` : where;
 }

@@ -1,26 +1,19 @@
 <script lang="ts">
-  // A 26 × 26 panel button with its LED (§5.2; the 60 chorus OFF has none). Click = press;
+  // A 26 × 26 panel button with its LED (§5.2; CHORUS OFF has none). Click = press;
   // Shift+click (Shift+Enter) = the combination press (R-U4). LFO TRIG is momentary: held from
   // pointer-down until pointer-up anywhere, window blur or editor close; with keyboard focus, held
   // while Enter is held.
   import { app } from '../model.svelte';
-  import { Led } from '../protocol';
-  import { keyTransposeV } from './format';
-  import { BUTTON, inMode, type ButtonDef } from './layout';
+  import { BUTTON, type ButtonDef } from './layout';
   import { CAP_FILL } from '../skins/skins';
 
-  let { def, is106 }: { def: ButtonDef; is106: boolean } = $props();
+  let { def }: { def: ButtonDef } = $props();
 
-  const lit = $derived(app.ledOn(def.led));
-  // a button without an LED in this mode (the 60 chorus OFF) is a plain push button
-  const hasLed = $derived(inMode(def.ledModes ?? 'both', is106));
-  const cap = $derived((is106 ? def.cap106 : def.cap60) ?? 'white');
-  const blinking = $derived(!!app.core?.blinking?.includes(def.led));
-  const tooltip = () => {
-    if (def.led === Led.KEY_TRANSPOSE) return `${def.aria} ${keyTransposeV(app.core?.perf[13] ?? 0)}`;
-    const combo = def.combo && inMode(def.comboModes ?? 'both', is106) ? def.combo : '';
-    return combo ? `${def.aria} — ${combo}` : def.aria;
-  };
+  // a button without an LED (CHORUS OFF) is a plain push button
+  const hasLed = $derived(def.led !== undefined);
+  const lit = $derived(def.led !== undefined && app.ledOn(def.led));
+  const blinking = $derived(def.led !== undefined && !!app.core?.blinking?.includes(def.led));
+  const tooltip = () => (def.combo ? `${def.aria} — ${def.combo}` : def.aria);
 
   let el: HTMLButtonElement | undefined = $state();
   let held = false;
@@ -107,7 +100,7 @@
   data-testid="ctl-{def.id}"
   data-lit={lit}
   data-blinking={blinking}
-  style="left:{def.x}px; top:{def.y}px; width:{BUTTON}px; height:{BUTTON}px; --cap:{CAP_FILL[cap]}"
+  style="left:{def.x}px; top:{def.y}px; width:{BUTTON}px; height:{BUTTON}px; --cap:{CAP_FILL[def.cap]}"
   onpointerdown={onPointerDown}
   onclick={onClick}
   onkeydown={onKey}

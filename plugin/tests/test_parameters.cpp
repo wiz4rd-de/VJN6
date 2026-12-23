@@ -52,8 +52,8 @@ std::vector<std::string> choicesOf(int i) {
   switch (i) {
     case 16: return {"16'", "8'", "4'"};
     case 17: case 18: case 19: return {"OFF", "ON"};
-    case 20: return {"OFF", "I", "II", "I+II (60)"};
-    case 21: return {"LFO", "MANUAL", "ENV (60)"};
+    case 20: return {"OFF", "I", "II", "I+II"};
+    case 21: return {"LFO", "MANUAL", "ENV"};
     case 22: return {"NORMAL", "INVERTED"};
     case 23: return {"ENV", "GATE"};
     case 24: return {"0", "1", "2", "3"};
@@ -83,11 +83,11 @@ std::string oneDecimal(double tenths, bool sign) {
   return s;
 }
 
-// R-P5 / R-P6 value strings computed from the spec rules, in the active mode.
-std::string expected(int i, int v, bool is106) {
+// R-P5 / R-P6 value strings computed from the spec rules.
+std::string expected(int i, int v) {
   const auto c = choicesOf(i);
   if (!c.empty()) return c[static_cast<size_t>(v - minOf(i))];
-  if (i == 10 && !is106) {  // 60 VCA LEVEL: v / 12.7 - 5, signed, zero shown as 0.0 (v3.2 C-4)
+  if (i == 10) {  // VCA LEVEL: v / 12.7 - 5, signed, zero shown as 0.0 (v3.2 C-4)
     const std::string s = oneDecimal(v * 100.0 / 127.0 - 50.0, true);
     return s == "+0.0" ? "0.0" : s;
   }
@@ -103,58 +103,39 @@ TEST_CASE("AC-PL2 41 host parameters with the §4.8 IDs, order, names, types and
   HostListener listener(*p);
   const auto& params = p->getParameters();
   REQUIRE(params.size() == 41);
-  // the value strings follow the active mode (§4.8): first run is 60 mode, then 106 mode
-  for (const bool is106 : {false, true}) {
-    if (is106) {
-      listener.reset();
-      p->handleUiMessage(R"({"t":"setting","s":0,"v":1})");
-      host.run(2);
-      REQUIRE(snapshotOf(*p)->settings.v[vjn6::S_MODE] == 1);
-      CHECK(listener.parameterInfoChanges >= 1);  // the host is told that the strings changed
-    } else {
-      REQUIRE(snapshotOf(*p)->settings.v[vjn6::S_MODE] == 0);
+  for (int i = 0; i < 41; ++i) {
+    INFO("parameter " << i);
+    auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(params[i]);
+    REQUIRE(withId != nullptr);
+    CHECK(withId->paramID == kIds[i]);
+    CHECK(params[i]->getName(100) == kNames[i]);
+    CHECK(params[i]->isAutomatable());
+    switch (kindOf(i)) {
+      case Int: CHECK(dynamic_cast<juce::AudioParameterInt*>(params[i]) != nullptr); break;
+      case Choice: CHECK(dynamic_cast<juce::AudioParameterChoice*>(params[i]) != nullptr); break;
+      case Bool: CHECK(dynamic_cast<juce::AudioParameterBool*>(params[i]) != nullptr); break;
     }
-    for (int i = 0; i < 41; ++i) {
-      INFO((is106 ? "106" : "60") << " mode, parameter " << i);
-      auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(params[i]);
-      REQUIRE(withId != nullptr);
-      CHECK(withId->paramID == kIds[i]);
-      CHECK(params[i]->getName(100) == kNames[i]);
-      CHECK(params[i]->isAutomatable());
-      switch (kindOf(i)) {
-        case Int: CHECK(dynamic_cast<juce::AudioParameterInt*>(params[i]) != nullptr); break;
-        case Choice: CHECK(dynamic_cast<juce::AudioParameterChoice*>(params[i]) != nullptr); break;
-        case Bool: CHECK(dynamic_cast<juce::AudioParameterBool*>(params[i]) != nullptr); break;
-      }
-      auto& np = p->hostParam(i);
-      for (int v = minOf(i); v <= maxOf(i); ++v) {
-        const float norm = np.normalisedFor(v);
-        const juce::String text = params[i]->getText(norm, 100);
-        CHECK(text.toStdString() == expected(i, v, is106));
-        // typed entry in the host: the text maps back to a value showing the same text (R-U1: sliders
-        // commit round(v x 12.7), so several bytes share one text); exact where the text is unique
-        const float back = params[i]->getValueForText(text);
-        CHECK(params[i]->getText(back, 100) == text);
-        if (kindOf(i) != Int || i == 38 || i == 39) CHECK(std::abs(back - norm) < 1e-6f);
-      }
-    }
-    // AC-P5.1 / AC-U1.1 host side: p_vca_level at bytes 0, 64, 127 and typed values
-    auto vca = [&](int b) { return params[10]->getText(p->hostParam(10).normalisedFor(b), 100).toStdString(); };
-    auto typed = [&](const char* t) { return params[10]->getValueForText(t); };
-    if (is106) {
-      CHECK(vca(0) == "0.0");
-      CHECK(vca(64) == "5.0");
-      CHECK(vca(127) == "10.0");
-      CHECK(typed("5.0") == p->hostParam(10).normalisedFor(64));
-    } else {
-      CHECK(vca(0) == "-5.0");
-      CHECK(vca(64) == "0.0");
-      CHECK(vca(127) == "+5.0");
-      CHECK(typed("-2") == p->hostParam(10).normalisedFor(38));
-      CHECK(typed("+5") == p->hostParam(10).normalisedFor(127));
-      CHECK(typed("9") == p->hostParam(10).normalisedFor(127));
+    auto& np = p->hostParam(i);
+    for (int v = minOf(i); v <= maxOf(i); ++v) {
+      const float norm = np.normalisedFor(v);
+      const juce::String text = params[i]->getText(norm, 100);
+      CHECK(text.toStdString() == expected(i, v));
+      // typed entry in the host: the text maps back to a value showing the same text (R-U1: sliders
+      // commit round(v x 12.7), so several bytes share one text); exact where the text is unique
+      const float back = params[i]->getValueForText(text);
+      CHECK(params[i]->getText(back, 100) == text);
+      if (kindOf(i) != Int || i == 38 || i == 39) CHECK(std::abs(back - norm) < 1e-6f);
     }
   }
+  // AC-P5.1 / AC-U1.1 host side: p_vca_level at bytes 0, 64, 127 and typed values
+  auto vca = [&](int b) { return params[10]->getText(p->hostParam(10).normalisedFor(b), 100).toStdString(); };
+  auto typed = [&](const char* t) { return params[10]->getValueForText(t); };
+  CHECK(vca(0) == "-5.0");
+  CHECK(vca(64) == "0.0");
+  CHECK(vca(127) == "+5.0");
+  CHECK(typed("-2") == p->hostParam(10).normalisedFor(38));
+  CHECK(typed("+5") == p->hostParam(10).normalisedFor(127));
+  CHECK(typed("9") == p->hostParam(10).normalisedFor(127));
   // spot checks from the spec text
   CHECK(params[0]->getText(p->hostParam(0).normalisedFor(127), 100) == "10.0");
   CHECK(params[39]->getText(p->hostParam(39).normalisedFor(77), 100) == "+10.2");
@@ -217,8 +198,6 @@ TEST_CASE("AC-PL2 128 programs named after the slots; a rename updates the progr
 TEST_CASE("AC-PL2 host program selection selects slot i+1 without transmitting", "[AC-PL2]") {
   auto p = makeProcessor();
   TestHost host(*p);
-  p->handleUiMessage(R"({"t":"setting","s":0,"v":1})");  // 106 mode, MIDI function III (default)
-  host.run(2);
   p->setCurrentProgram(4);
   host.run(2);
   CHECK(snapshotOf(*p)->currentSlot == 5);
