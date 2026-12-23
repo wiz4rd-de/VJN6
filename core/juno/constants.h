@@ -30,6 +30,9 @@ constexpr int kDivisorMin = 2;             // (SN) 8253 counter limits
 constexpr int kDivisorMax = 65535;         // (SN)
 constexpr double kDutyCentre = 0.50;       // (SN) 50 % at CV 0
 constexpr double kDutySpan = 0.45;         // (SN) 95 % at max CV
+// (SN, Juno-6 p. 11) the PWM switch gets the LFO biased to 0..+7.5 V (R52-R54), the range of MANUAL (7.5 V),
+// so the triangle -1..+1 becomes 0..1 and the duty never goes below 50 %.
+constexpr double pwmLfoCv(double lfo) { return 0.5 * (lfo + 1.0); }
 constexpr double kPitchMinHz60 = 8.0;      // spec: 60-mode pitch clamp, lower end
 // Band-limiting kernel (latitude, §14): Kaiser-windowed sinc in host samples.
 constexpr double kBlepHalfHost = 8.0;     // half-length in host samples
