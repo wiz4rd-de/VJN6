@@ -493,3 +493,17 @@ Playwright 81 passed / 20 skipped, AC-SC1 10/10, the 24 106-mode golden hashes, 
   whose hiss (about −59.7 dBFS peak) sits on the −60 dBFS "no note" threshold (the existing rule: silence =
   below −60 dBFS with chorus noise OFF); AC-F1.1 saves that setting and reloads to get the start card back.
   AC-S3.3 reads the FREQ start value from the state instead of assuming INIT.
+
+## LFO PWM range (R-E3, December 2026)
+
+- **The LFO only widens the pulse.** Up to 0.1.1 the engine applied the LFO triangle −1…+1 directly to the
+  pulse width, sweeping the duty from 5 to 95 %. On the Juno-6 (Service Notes p. 11) R53/R54 (47 kΩ each) and
+  R52 (68 kΩ to +15 V) bias the triangle to about 0…+7.5 V ahead of the PWM slider, and MANUAL is +7.5 V
+  (R55/R56), so the LFO sweeps 50 to 95 % at full depth. `pwmLfoCv` in `constants.h` does this for both modes.
+- **Audible effect:** a pulse is two sawtooths, and a moving edge detunes one against the other by the rate of
+  change of the duty, a constant offset in Hz (so more cents at low notes). Half the sweep means half that
+  detuning: at C2, PWM 127, LFO rate 38, 60 mode, about ±26 cents instead of ±51.
+- **Provenance:** the schematic read is the Juno-6's. The 106 is a (D): the KR-106 documentation gives the same
+  law, `pwmSlider * (lfo + 1) * 0.5`; no Roland source for the 106's LFO PWM range was found.
+- **Tooltip:** PWM with LFO or ENV as source shows `+x %` instead of `±x %`, since neither goes below 50 %.
+- **Goldens:** the STRINGS and PAD renders (LFO PWM) and the PWM rows of `display_table.json` were regenerated.

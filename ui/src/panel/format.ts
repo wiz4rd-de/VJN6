@@ -198,7 +198,7 @@ export function fieldEngineValue(field: number, b: number, is106: boolean, ctx: 
       return cents((is106 ? LFO_DCO_CENTS_106 : LFO_DCO_CENTS_60) * x, true);
     case Field.DCO_PWM:
       if (effSw(Field.PWM_SRC) === 1) return percent(100.0 * (DUTY_CENTRE + DUTY_SPAN * x));
-      return PM + percent(100.0 * DUTY_SPAN * x);
+      return '+' + percent(100.0 * DUTY_SPAN * x);
     case Field.NOISE:
     case Field.SUB_LEVEL:
     case Field.VCF_KYBD:

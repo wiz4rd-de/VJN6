@@ -151,7 +151,7 @@ std::string fieldEngineValue(int field, int b, Mode m, const Patch& ctx) {
     case B_DCO_LFO: return cents((is106 ? k::kLfoDcoCents106 : k::kLfoDcoCents60) * x, true);
     case B_DCO_PWM:
       if (effSw(W_PWM_SRC) == 1) return percent(100.0 * (k::kDutyCentre + k::kDutySpan * x));
-      return "\xC2\xB1" + percent(100.0 * k::kDutySpan * x);
+      return "+" + percent(100.0 * k::kDutySpan * x);
     case B_NOISE:
     case B_SUB_LEVEL:
     case B_VCF_KYBD:

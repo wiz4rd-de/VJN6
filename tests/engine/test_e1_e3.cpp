@@ -325,8 +325,10 @@ TEST_CASE("AC-E3.3 pulse duty under MANUAL PWM; high-going edge at the saw reset
   }
 }
 
-TEST_CASE("AC-E3.4 PWM by LFO sweeps 5-95 % as a triangle; the pulse never disappears", "[engine][E3]") {
-  for (Mode m : {Mode::J60, Mode::J106}) {
+TEST_CASE("AC-E3.4 PWM by LFO widens the pulse from 50 % only (50-95 %); the pulse never disappears", "[engine][E3]") {
+  struct Case { int depth, rate; double hz60, hz106; };
+  for (Mode m : {Mode::J60, Mode::J106})
+  for (const Case& c : {Case{127, 0, 0.3, 0.04}, Case{64, 38, 1.05, 2.9}}) {
     const double fs = 48000.0;
     Rig r(fs, m, 2);
     r.testPatch();
@@ -334,11 +336,11 @@ TEST_CASE("AC-E3.4 PWM by LFO sweeps 5-95 % as a triangle; the pulse never disap
     p.v[W_SAW] = 0;
     p.v[W_PULSE] = 1;
     p.v[W_PWM_SRC] = 0;
-    p.v[B_DCO_PWM] = 127;
-    p.v[B_LFO_RATE] = 0;
+    p.v[B_DCO_PWM] = static_cast<uint8_t>(c.depth);
+    p.v[B_LFO_RATE] = static_cast<uint8_t>(c.rate);
     r.toBoundary();
     r.noteOn(60);
-    const double lfoHz = m == Mode::J106 ? 0.04 : 0.3;
+    const double lfoHz = m == Mode::J106 ? c.hz106 : c.hz60;
     const long n = static_cast<long>(fs / lfoHz * 1.05);
     auto x = captureOs(r, &EngineHooks::capVcfIn, n);
     // per-cycle duty from mid-level crossings of each cycle (local mid between plateaus)
@@ -366,10 +368,10 @@ TEST_CASE("AC-E3.4 PWM by LFO sweeps 5-95 % as a triangle; the pulse never disap
       dmax = std::max(dmax, d);
       ++cycles;
     }
-    INFO(modeName(m) << " duty range " << dmin << " .. " << dmax << " cycles " << cycles);
+    INFO(modeName(m) << " depth " << c.depth << " duty range " << dmin << " .. " << dmax << " cycles " << cycles);
     CHECK(missing == 0);
-    CHECK(std::fabs(dmin - 0.05) <= 0.01);
-    CHECK(std::fabs(dmax - 0.95) <= 0.01);
+    CHECK(std::fabs(dmin - 0.50) <= 0.01);
+    CHECK(std::fabs(dmax - (0.50 + 0.45 * c.depth / 127.0)) <= 0.01);
   }
 }
 
