@@ -234,7 +234,7 @@ data ("The Original 128") is included.
   readable source file per patch, `banks/default/001-…json` to `056-…json` (with the chart row as printed,
   `manual_name` and `chart_performance`), the bank `banks/vjn6-default.vjn6bank` and the core's copy
   `core/state/default_bank.inc`. `--check` verifies that all of them, and this file, are up to date.
-- **Layout:** slot = (bank − 1) × 8 + patch, so the 60-mode LED `11`…`78` shows the manual's number. Slot 57
+- **Layout:** slot = (bank − 1) × 8 + patch, so the LED `11`…`78` shows the manual's number. Slot 57
   is `INIT`; slots 58–65 are the eight original VJN6 patches ({orig}); slots 66–128 are `INIT`.
 - **Names:** VJN6 names are at most 12 characters (SPEC §4.3) and contain no Roland or Juno marks (R-L5); the
   manual's full names are in the table and in each source file's `manual_name`. The full names follow the
@@ -258,11 +258,10 @@ round(x) = floor(x + 0.5). Every chart value round-trips through byte → displa
 | HPF 0–3 | W8 = 0–3 |
 | OCTAVE TRANSPOSE D / N / U | W0 = 0 (16′) / 1 (8′) / 2 (4′) |
 
-- **W0 carries the chart's octave transpose.** 60 mode ignores W0 (the Juno-60 has no RANGE control), so the
-  sound in 60 mode is unaffected; in 106 mode each patch plays in the octave the chart intends.
+- **W0 carries the chart's octave transpose.** The engine ignores W0 (the Juno-60 has no RANGE control), so the
+  sound is unaffected.
 - **Knob positions "irrelevant to the sound"** (the manual's words, for example SUB OSC level with the sub
-  button off) are kept exactly as charted. In 106 mode those patches play the sub at that level, because
-  106 mode always has the sub on (it reads W3 as 1).
+  button off) are kept exactly as charted.
 
 ## Settings the charts give that a patch does not store
 

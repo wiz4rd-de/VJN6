@@ -507,3 +507,21 @@ Playwright 81 passed / 20 skipped, AC-SC1 10/10, the 24 106-mode golden hashes, 
   law, `pwmSlider * (lfo + 1) * 0.5`; no Roland source for the 106's LFO PWM range was found.
 - **Tooltip:** PWM with LFO or ENV as source shows `+x %` instead of `±x %`, since neither goes below 50 %.
 - **Goldens:** the STRINGS and PAD renders (LFO PWM) and the PWM rows of `display_table.json` were regenerated.
+
+## One synth: the 106 mode removed (SPEC v3.4, December 2026)
+
+- **Why:** the owner wanted the good parts of the 106 inside the 60 and one synth instead of two. The bass boost
+  and portamento moved over in v3.3; the mode, its control path, panel and skin are deleted, not hidden.
+- **Sound:** the former 60 mode is untouched. Its 24 golden renders kept their hashes; the 24 of 106 mode are gone.
+- **State and host parameters keep their layout.** The blob is still version 1. The mode, pending group, key mode,
+  LFO trigger sensitivity, key transpose and MIDI function keep their bytes as reserved values, and `s_range`,
+  `f_key_mode`, `f_lfo_trig_sens` and `f_key_transpose` stay as parameters without effect, so old projects open
+  and automation lanes do not shift.
+- **No conversion of old 106 sounds.** A project saved in 106 mode, or a `.syx` made on a 106, keeps its bytes.
+  HPF 0 was the boost and 1 was flat there; here 0 is flat and 1 is 122 Hz. Converting on load would also change
+  patches made in 60 mode, because a patch does not say in which mode it was made.
+- **No MIDI output.** Only 106 mode transmitted, so Send patch, the output choice and the plugin's MIDI output bus
+  are gone. SysEx reception and `.syx` files stay; a received `F0 41 30` loads the edit buffer and never writes
+  a slot, as in the former 60 mode.
+- **Button LED numbers and UI messages were renumbered** (`docs/BRIDGE.md`): UI and core ship together.
+- **Capture tools** keep the `106` schedule for measuring the hardware; VJN6 is compared with `--mode 60`.

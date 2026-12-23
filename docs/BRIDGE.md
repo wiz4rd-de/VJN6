@@ -20,46 +20,42 @@ All numbers are integers. Field, perf and setting ids are the enums of `core/inc
 | `ready` | — | UI connected; the next poll sends the complete state including the bank (R-S3). |
 | `field` | `f` 0–24, `v` 0–127, `src`? | Set a patch field (B0–B15 = 0–15, W0–W8 = 16–24). `src` defaults to `"panel"`. |
 | `perf` | `p` 0–19, `v`, `src`? | Set a performance setting (`Perf` enum). Panel knobs/switches: `"panel"`; Settings overlay: `"overlay"`. |
-| `setting` | `s` 0–7, `v` | Set a §4.4 setting (`SettingId`); source is the overlay. Mode is `s:0`, `v` 0 = 60, 1 = 106. |
-| `press` | `b`, `i`?, `shift`? | Button press. `b` ∈ `range` (`i` 0/1/2), `pulse`, `saw`, `sub`, `chorusOff`, `chorusI`, `chorusII`, `portamento`, `hold`, `arpOn`, `bank` (`i` 1–8), `group` (`i` 0 A / 1 B), `patch` (`i` 1–8), `manual`, `write`, `poly1`, `poly2`, `keyTranspose`, `lfoTrig`. `shift: true` = combination press (R-U4). Shortcuts Alt+M/W/1–8 send the same presses. |
+| `setting` | `s` 0–7, `v` | Set a §4.4 setting (`SettingId`); source is the overlay. `s:0` is reserved (always 0). |
+| `press` | `b`, `i`?, `shift`? | Button press. `b` ∈ `pulse`, `saw`, `sub`, `chorusOff`, `chorusI`, `chorusII`, `portamento`, `hold`, `arpOn`, `bank` (`i` 1–5), `patch` (`i` 1–8), `manual`, `write`, `lfoTrig`. `shift: true` = combination press (R-U4). Shortcuts Alt+M/W/1–8 send the same presses. |
 | `release` | `b` | Momentary release (`lfoTrig`). |
-| `lever` | `v` −8191…8191, `drag`, `push`?, `src`? | Lever value (v/8191). `drag: true` while the mouse holds it (incoming pitch bend ignored). `push` (106) only when it changes: mouse-down in the upper half / release. Keys 1/2 send `src: "keyboard"`. |
-| `push` | `on` | Key 3 held/released (106 lever push, 60 LFO TRIG). |
+| `lever` | `v` −8191…8191, `drag`, `src`? | Lever value (v/8191). `drag: true` while the mouse holds it (incoming pitch bend ignored). Keys 1/2 send `src: "keyboard"`. |
+| `trig` | `on` | Key 3 held/released (LFO TRIG). |
 | `note` | `n`, `vel` | Computer-keyboard note; `vel` 0 = note off. |
 | `pedal` | `on` | Space (hold pedal). |
 | `midiIn` | `port` 0–15, `bytes` | One complete MIDI message ≤ 24 bytes from a Web MIDI input (web only; ports from 1). |
 | `midiInputGone` | `port` | A Web MIDI input vanished or was disabled: acts as CC123 for that input's notes and clears the HOLD set and arpeggio (R-M1). |
-| `selectSlot` | `slot` 1–128 | Bank-manager double-click (F-4, transmits in 106 mode). |
+| `selectSlot` | `slot` 1–128 | Bank-manager double-click (F-4). |
 | `rename` | `slot`, `name` | Bank-manager rename (normalised by the core, §4.3; refused with `Pr` under protect). |
 | `copySlot` | `from`, `to` | Row drop onto a row. |
 | `slotToEdit` | `slot` | Row drop onto the edit-buffer target. |
-| `sendPatch` | — | Bank manager Send patch. |
-| `releaseAll` | — | Editor close / window blur: keyboard notes, LFO TRIG, push, lever to centre. |
+| `releaseAll` | — | Editor close / window blur: keyboard notes, LFO TRIG, lever to centre. |
 | `message` | `m` | Show an LED message (`LedMessage` enum: 1 `Pr`, 2 `Er`, 3 `rc`, 4 `ok`, 5 `rE`). |
 | `loadFile` | `name`, `b64` | File contents (base64) from the file picker or a drop. |
 | `export` | `what` | `bankJson`, `bankSyx`, `patchJson`, `patchSyx`. Web: answered with `exportData`. Desktop: handled by the host (native save dialog). |
 
 Host-only messages (not core; desktop host or web glue handles them): `openFile` (desktop native open
-dialog), `openDevices` (standalone JUCE device selector), `midiOutput` (`name`: the chosen output's `id`
-from `env.outputs`, `""` = none), `gesture` (`f` field or `p` perf, `begin` true/false: host automation
+dialog), `openDevices` (standalone JUCE device selector), `gesture` (`f` field or `p` perf, `begin` true/false: host automation
 gesture, plugin; ignored on the web), `zoom` (`v`: 0 = Fit or 50…200).
 
 ## Core → UI messages
 
 | `t` | Fields |
 | --- | --- |
-| `state` | `seq`, `mode` (0/1), `edit` [25], `name`, `stored` [25], `edited`, `manual`, `slot` 1–128, `pendingBank` 1–8, `pendingGroup` 0/1, `perf` [20], `settings` [8], `led` {`text` 2 chars, `dp`, `blink`, `message` 0–5}, `lit` [bit indices], `blinking` [bit indices], `writeArmed`, `ktArmed`, `lfoTrig`, `push`, `lever` (−8191…8191), `latency`, `bankVersion`, `bank`? [128 × {`n` name, `p` [25]}] (present on `ready` and whenever the bank changed). |
+| `state` | `seq`, `edit` [25], `name`, `stored` [25], `edited`, `manual`, `slot` 1–128, `pendingBank` 1–7, `perf` [20], `settings` [8], `led` {`text` 2 chars, `dp`, `blink`, `message` 0–5}, `lit` [bit indices], `blinking` [bit indices], `writeArmed`, `lfoTrig`, `lever` (−8191…8191), `latency`, `bankVersion`, `bank`? [128 × {`n` name, `p` [25]}] (present on `ready` and whenever the bank changed). |
 | `notice` | `kind` ∈ `loaded`, `bankLoaded`, `imported` (`i` written, `j` dropped), `protected`, `malformed`, `unreadable`, `writeFailed` (desktop export: `file` is the path); `file` (name of the last loaded file) |
 | `exportData` | `what`, `name` (export file name, §4.6), `b64` |
-| `midiOut` | `bytes` (web only: send through the chosen Web MIDI output) |
 | `status` | `text` (Settings status line, e.g. "Could not save state: …") |
-| `env` | host description sent after `ready` and again whenever MIDI availability or the device lists change: `build` (`plugin`/`standalone`/`web`), `midiOutAvailable`, `sysexPermitted`, `midiAvailable`, `inputs` [{`id`,`name`,`enabled`}], `outputs` [{`id`,`name`}], `output` (selected id or ""), `saveError` ("" or text) |
+| `env` | host description sent after `ready` and again whenever MIDI availability or the device lists change: `build` (`plugin`/`standalone`/`web`), `sysexPermitted`, `midiAvailable`, `inputs` [{`id`,`name`,`enabled`}], `saveError` ("" or text) |
 
-LED characters: `0`–`9`, `P`, `r`, `E`, `o`, `k`, `c`, `t`, `-`, space (blank). Button LED bit indices
+LED characters: `0`–`9`, `P`, `r`, `E`, `o`, `k`, `c`, `-`, space (blank). Button LED bit indices
 are the `ButtonLed` enum of `core/include/vjn6/instrument.h`:
-`0 R16, 1 R8, 2 R4, 3 PULSE, 4 SAW, 5 SUB, 6 CHORUS_OFF, 7 CHORUS_I, 8 CHORUS_II, 9 PORTA, 10 HOLD, 11 ARP,
-12 POLY1, 13 POLY2, 14 GROUP_A, 15 GROUP_B, 16–23 BANK1–8, 24–31 PATCH1–8, 32 MANUAL, 33 WRITE,
-34 KEY_TRANSPOSE, 35 LFO_TRIG`. Blinking (WRITE, KEY TRANSPOSE armed) runs 400 ms on / 400 ms off in the UI.
+`0 PULSE, 1 SAW, 2 SUB, 3 CHORUS_I, 4 CHORUS_II, 5 PORTA, 6 HOLD, 7 ARP, 8–12 BANK1–5, 13–20 PATCH1–8,
+21 MANUAL, 22 WRITE, 23 LFO_TRIG`. Blinking (WRITE armed) runs 400 ms on / 400 ms off in the UI.
 
 ## Web module API (`ui/public/vjn6.js`, Emscripten `MODULARIZE`, `EXPORT_NAME=createVjn6`)
 
