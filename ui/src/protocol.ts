@@ -288,6 +288,9 @@ export function hasBit(bits: readonly number[] | undefined, bit: number): boolea
   return !!bits && bits.includes(bit);
 }
 
+/** W8 = 4: the 106 bass boost in 60 mode; 106 mode reads it as its own position 0 (§4.1). */
+export const HPF_BASS_BOOST = 4;
+
 /** Number of valid values of a switch field (§4.1); a stored value outside is read as 0. */
 export function switchCount(field: number): number {
   switch (field) {
@@ -298,7 +301,7 @@ export function switchCount(field: number): number {
     case Field.PWM_SRC:
       return 3;
     case Field.HPF:
-      return 4;
+      return 5;
     default:
       return 2;
   }
@@ -313,6 +316,7 @@ export function effectiveSwitch(field: number, stored: number, is106: boolean): 
     if (field === Field.SUB) return 1;
     if (field === Field.CHORUS && v === 3) return 1;
     if (field === Field.PWM_SRC && v === 2) return 1;
+    if (field === Field.HPF && v === HPF_BASS_BOOST) return 0; // position 0 is the bass boost here
   }
   return v;
 }

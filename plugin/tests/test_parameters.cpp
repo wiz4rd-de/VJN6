@@ -12,22 +12,23 @@ using namespace vjn6test;
 
 namespace {
 // SPEC §4.8, in table order.
-const char* const kIds[40] = {
+const char* const kIds[41] = {
     "p_lfo_rate", "p_lfo_delay", "p_dco_lfo", "p_dco_pwm", "p_noise", "p_vcf_freq", "p_vcf_res", "p_vcf_env",
     "p_vcf_lfo", "p_vcf_kybd", "p_vca_level", "p_env_a", "p_env_d", "p_env_s", "p_env_r", "p_sub_level",
     "s_range", "s_pulse", "s_saw", "s_sub", "s_chorus", "s_pwm_src", "s_vcf_pol", "s_vca_mode", "s_hpf",
     "f_key_mode", "f_porta_on", "f_porta_time", "f_bend_dco", "f_bend_vcf", "f_lfo_trig_sens", "f_lfo_trig_mode",
-    "f_hold", "f_arp_on", "f_arp_mode", "f_arp_range", "f_arp_rate", "f_oct_transpose", "f_key_transpose", "g_tune"};
+    "f_hold", "f_arp_on", "f_arp_mode", "f_arp_range", "f_arp_rate", "f_oct_transpose", "f_key_transpose", "g_tune",
+    "s_hpf_boost"};
 
 // §4.1 "Parameter" names with an initial capital, then the §4.8 performance names.
-const char* const kNames[40] = {
+const char* const kNames[41] = {
     "LFO rate", "LFO delay time", "DCO LFO depth", "DCO PWM", "Noise level", "VCF frequency", "VCF resonance",
     "VCF envelope depth", "VCF LFO depth", "VCF keyboard follow", "VCA level", "ENV attack", "ENV decay",
     "ENV sustain", "ENV release", "Sub-oscillator level", "Range", "Pulse on", "Saw on", "Sub on", "Chorus",
     "PWM source", "VCF envelope polarity", "VCA mode", "HPF position", "Key mode", "Portamento on",
     "Portamento time", "Bender DCO sensitivity", "Bender VCF sensitivity", "LFO trigger sensitivity",
     "LFO trigger mode", "Hold", "Arpeggio on", "Arpeggio mode", "Arpeggio range", "Arpeggio rate",
-    "Octave transpose", "Key transpose", "Master tune"};
+    "Octave transpose", "Key transpose", "Master tune", "HPF bass boost"};
 
 enum Kind { Int, Choice, Bool };
 Kind kindOf(int i) {
@@ -39,6 +40,7 @@ Kind kindOf(int i) {
     case 31: return Choice;  // LFO trigger mode
     case 32: return Bool;    // hold
     case 33: return Bool;    // arpeggio on
+    case 40: return Bool;    // HPF bass boost
     case 34: return Choice;  // arpeggio mode
     case 35: return Choice;  // arpeggio range
     case 37: return Choice;  // octave transpose
@@ -56,7 +58,7 @@ std::vector<std::string> choicesOf(int i) {
     case 23: return {"ENV", "GATE"};
     case 24: return {"0", "1", "2", "3"};
     case 25: return {"POLY 1", "POLY 2", "UNISON"};
-    case 26: case 32: case 33: return {"OFF", "ON"};
+    case 26: case 32: case 33: case 40: return {"OFF", "ON"};
     case 31: return {"AUTO", "MANUAL"};
     case 34: return {"UP", "U&D", "DOWN"};
     case 35: return {"1", "2", "3"};
@@ -95,12 +97,12 @@ std::string expected(int i, int v, bool is106) {
 }
 }  // namespace
 
-TEST_CASE("AC-PL2 40 host parameters with the §4.8 IDs, order, names, types and value strings", "[AC-PL2]") {
+TEST_CASE("AC-PL2 41 host parameters with the §4.8 IDs, order, names, types and value strings", "[AC-PL2]") {
   auto p = makeProcessor();
   TestHost host(*p);
   HostListener listener(*p);
   const auto& params = p->getParameters();
-  REQUIRE(params.size() == 40);
+  REQUIRE(params.size() == 41);
   // the value strings follow the active mode (§4.8): first run is 60 mode, then 106 mode
   for (const bool is106 : {false, true}) {
     if (is106) {
@@ -112,7 +114,7 @@ TEST_CASE("AC-PL2 40 host parameters with the §4.8 IDs, order, names, types and
     } else {
       REQUIRE(snapshotOf(*p)->settings.v[vjn6::S_MODE] == 0);
     }
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 41; ++i) {
       INFO((is106 ? "106" : "60") << " mode, parameter " << i);
       auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(params[i]);
       REQUIRE(withId != nullptr);
@@ -158,6 +160,29 @@ TEST_CASE("AC-PL2 40 host parameters with the §4.8 IDs, order, names, types and
   CHECK(params[39]->getText(p->hostParam(39).normalisedFor(77), 100) == "+10.2");
   CHECK(params[38]->getText(p->hostParam(38).normalisedFor(-12), 100) == "-12");
   CHECK(params[38]->getText(p->hostParam(38).normalisedFor(12), 100) == "+12");
+}
+
+TEST_CASE("AC-PL2 s_hpf and s_hpf_boost follow the one HPF field, from the panel and from the host", "[AC-PL2]") {
+  auto p = makeProcessor();
+  TestHost host(*p);
+  auto& hpf = p->hostParam(vjn6::W_HPF);
+  auto& boost = p->hostParam(40);
+  auto expectAll = [&](int field, int position, int on) {
+    host.run(3);
+    CHECK(int(snapshotOf(*p)->edit.v[vjn6::W_HPF]) == field);
+    CHECK(hpf.nativeValue() == position);
+    CHECK(boost.nativeValue() == on);
+  };
+  p->handleUiMessage(R"({"t":"field","f":24,"v":2})");
+  expectAll(2, 2, 0);
+  p->handleUiMessage(R"({"t":"field","f":24,"v":4})");
+  expectAll(4, 0, 1);
+  hpf.parameter().setValueNotifyingHost(hpf.normalisedFor(3));  // host writes
+  expectAll(3, 3, 0);
+  boost.parameter().setValueNotifyingHost(1.0f);
+  expectAll(4, 0, 1);
+  boost.parameter().setValueNotifyingHost(0.0f);
+  expectAll(0, 0, 0);
 }
 
 TEST_CASE("AC-PL2 128 programs named after the slots; a rename updates the program name", "[AC-PL2]") {

@@ -107,7 +107,8 @@ class BoolParam final : public juce::AudioParameterBool, public NativeParam {
   HostWriteListener& listener_;
 };
 
-bool isPerfBool(int index) {
+bool isBool(int index) {
+  if (index == vjn6::display::kHostBassBoost) return true;
   const int p = perfForHostIndex(index);
   return p == vjn6::P_PORTA_ON || p == vjn6::P_HOLD || p == vjn6::P_ARP_ON;
 }
@@ -118,20 +119,20 @@ OwnWriteScope::~OwnWriteScope() { tlsOwnWrite = previous_; }
 
 int hostIndexForPerf(int perf) {
   if (perf >= 0 && perf < vjn6::kNumHostPerf) return vjn6::kNumFields + perf;
-  if (perf == vjn6::P_TUNE) return kNumHostParams - 1;
+  if (perf == vjn6::P_TUNE) return vjn6::display::kHostTune;
   return -1;
 }
 
 int perfForHostIndex(int index) {
   if (index >= vjn6::kNumFields && index < vjn6::kNumFields + vjn6::kNumHostPerf) return index - vjn6::kNumFields;
-  if (index == kNumHostParams - 1) return vjn6::P_TUNE;
+  if (index == vjn6::display::kHostTune) return vjn6::P_TUNE;
   return -1;
 }
 
 std::unique_ptr<juce::RangedAudioParameter> createHostParameter(int index, int def, HostWriteListener& listener,
                                                                  NativeParam*& access, const std::atomic<int>& mode) {
   const auto& info = vjn6::display::hostParam(index);
-  if (isPerfBool(index)) {
+  if (isBool(index)) {
     auto p = std::make_unique<BoolParam>(index, info, def, listener, mode);
     access = p.get();
     return p;

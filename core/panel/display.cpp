@@ -172,6 +172,7 @@ std::string fieldEngineValue(int field, int b, Mode m, const Patch& ctx) {
     case B_ENV_R: return seconds(is106 ? sliderTime(b, k::kDecRelMin106, k::kDecRelMax106)
                                        : sliderTime(b, k::kDecRelMin60, k::kDecRelMax60));
     case W_HPF: {
+      if (b == kHpfBassBoost) return "bass boost";  // both modes: 106 mode reads it as position 0
       static const char* c60[] = {"flat", "122 Hz", "269 Hz", "571 Hz"};
       static const char* c106[] = {"bass boost", "flat", "236 Hz", "754 Hz"};
       const int p = b < 4 ? b : 0;
@@ -232,6 +233,7 @@ std::vector<HostParamInfo> buildParams() {
   p.push_back({"f_oct_transpose", "Octave transpose", true, 0, 2, {"D", "N", "U"}});
   p.push_back({"f_key_transpose", "Key transpose", false, -12, 12, {}});
   p.push_back({"g_tune", "Master tune", false, 0, 127, {}});
+  p.push_back({"s_hpf_boost", "HPF bass boost", true, 0, 1, onoff});  // appended: the first 40 keep their index
   return p;
 }
 const std::vector<HostParamInfo>& params() {
@@ -249,8 +251,8 @@ std::string hostValueString(int index, int value, Mode m) {
     if (i >= 0 && i < static_cast<int>(p.choices.size())) return p.choices[static_cast<std::size_t>(i)];
     return p.choices.empty() ? std::string() : p.choices[0];
   }
-  if (index == kNumHostParams - 1) return tuneV(value);
-  if (index == kNumHostParams - 2) return value > 0 ? "+" + std::to_string(value) : std::to_string(value);
+  if (index == kHostTune) return tuneV(value);
+  if (index == kHostKeyTranspose) return value > 0 ? "+" + std::to_string(value) : std::to_string(value);
   return fieldV(index, value, m);  // the 16 slider parameters have the field's index
 }
 
@@ -268,8 +270,8 @@ bool hostValueFromString(int index, const std::string& text, int& value, Mode m)
   const double d = std::strtod(text.c_str(), &end);
   if (end == text.c_str()) return false;
   int v;
-  if (index == kNumHostParams - 1) v = static_cast<int>(roundAway(d / k::kTuneCentsPerStep)) + 64;
-  else if (index == kNumHostParams - 2) v = static_cast<int>(roundAway(d));
+  if (index == kHostTune) v = static_cast<int>(roundAway(d / k::kTuneCentsPerStep)) + 64;
+  else if (index == kHostKeyTranspose) v = static_cast<int>(roundAway(d));
   else v = fieldByteFromV(index, d, m);
   if (v < p.minValue) v = p.minValue;
   if (v > p.maxValue) v = p.maxValue;

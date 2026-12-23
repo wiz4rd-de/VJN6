@@ -4,6 +4,7 @@
 
 #include "state/state.h"
 #include "util/core_helpers.h"
+#include "vjn6/display.h"
 
 using namespace vjn6;
 using namespace vjn6::test;
@@ -97,7 +98,6 @@ TEST_CASE("AC-P1.1 60-mode buttons; 106-only buttons are ignored in 60 mode; cho
   // 106-only buttons do nothing in 60 mode
   const Patch before = r.st().edit;
   const PerfSettings pb = r.st().perf;
-  press(Button::Portamento);
   press(Button::Poly2);
   press(Button::Poly1, 0, true);
   press(Button::KeyTranspose);
@@ -111,6 +111,26 @@ TEST_CASE("AC-P1.1 60-mode buttons; 106-only buttons are ignored in 60 mode; cho
   CHECK(r.st().pendingGroup == 0);
   press(Button::Bank, 5);
   CHECK(r.st().pendingBank == 5);
+  // PORTAMENTO works in both modes and never sets EDITED
+  press(Button::Portamento);
+  CHECK(r.st().perf.v[P_PORTA_ON] == 1);
+  CHECK(r.st().edit == before);
+  press(Button::Portamento);
+  CHECK(r.st().perf.v[P_PORTA_ON] == 0);
+}
+
+TEST_CASE("AC-PL2 s_hpf and s_hpf_boost share W8: each leaves the other's state alone", "[panel]") {
+  Rig r(48000.0, Mode::J60);
+  r.toBoundary();
+  const int boost = display::kHostBassBoost;
+  auto host = [&](int i, int v) { r.inst->hostParam(i, v, 0); r.skip(64); return int(r.st().edit.v[W_HPF]); };
+  CHECK(host(W_HPF, 2) == 2);
+  CHECK(host(boost, 0) == 2);  // off while off: the position stays
+  CHECK(host(boost, 1) == 4);
+  CHECK(host(W_HPF, 0) == 4);  // s_hpf reads 0 during the boost, so an echoed 0 is no change
+  CHECK(host(boost, 0) == 0);
+  CHECK(host(boost, 1) == 4);
+  CHECK(host(W_HPF, 3) == 3);  // a real position wins
 }
 
 TEST_CASE("AC-P1.1 106-mode buttons; 60-only buttons are ignored in 106 mode; radio buttons write when different",

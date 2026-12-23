@@ -3,7 +3,7 @@
 // Rounding rule: round half away from zero on the double value, digits assembled from the integer.
 
 import * as dm from './dmath';
-import { Field, Perf, switchCount } from '../protocol';
+import { Field, HPF_BASS_BOOST, Perf, switchCount } from '../protocol';
 
 // ---- engine constants used for display (core/juno/constants.h) ----
 const DUTY_CENTRE = 0.5;
@@ -230,6 +230,7 @@ export function fieldEngineValue(field: number, b: number, is106: boolean, ctx: 
         is106 ? sliderTime(b, DECREL_MIN_106, DECREL_MAX_106) : sliderTime(b, DECREL_MIN_60, DECREL_MAX_60),
       );
     case Field.HPF: {
+      if (b === HPF_BASS_BOOST) return 'bass boost'; // both modes: 106 mode reads it as position 0
       const p = b < 4 ? b : 0;
       return is106 ? HPF_106[p] : HPF_60[p];
     }
@@ -262,10 +263,11 @@ export function perfEngineValue(perf: number, v: number, is106: boolean): string
 }
 
 /**
- * The panel's v for a field in the active mode: position 0-3 for HPF, the signed v of the 60 VCA LEVEL,
+ * The panel's v for a field in the active mode: position 0-3 (60 mode also BASS) for HPF, the signed v of the 60 VCA LEVEL,
  * byte/12.7 otherwise.
  */
 export function fieldV(field: number, byte: number, is106: boolean): string {
+  if (field === Field.HPF && byte === HPF_BASS_BOOST && !is106) return 'BASS';
   if (field === Field.HPF) return String(byte < 4 ? byte : 0);
   if (field === Field.VCA_LEVEL && !is106) return vcaLevel60V(byte);
   return sliderV(byte);
@@ -384,11 +386,14 @@ export const HOST_PARAMS: readonly HostParam[] = (() => {
     choice('f_oct_transpose', 'Octave transpose', 0, ['D', 'N', 'U']),
     int('f_key_transpose', 'Key transpose', -12, 12),
     int('g_tune', 'Master tune', 0, 127),
+    choice('s_hpf_boost', 'HPF bass boost', 0, ONOFF),
   );
   return p;
 })();
 
-export const NUM_HOST_PARAMS = 40;
+export const NUM_HOST_PARAMS = 41;
+const HOST_KEY_TRANSPOSE = 38;
+const HOST_TUNE = 39;
 
 /** Host value string for a native value in the active mode (§4.8, R-P6); only p_vca_level differs. */
 export function hostValueString(index: number, value: number, is106: boolean): string {
@@ -398,13 +403,13 @@ export function hostValueString(index: number, value: number, is106: boolean): s
     if (i >= 0 && i < p.choices.length) return p.choices[i];
     return p.choices.length ? p.choices[0] : '';
   }
-  if (index === NUM_HOST_PARAMS - 1) return tuneV(value);
-  if (index === NUM_HOST_PARAMS - 2) return value > 0 ? '+' + String(value) : String(value);
+  if (index === HOST_TUNE) return tuneV(value);
+  if (index === HOST_KEY_TRANSPOSE) return value > 0 ? '+' + String(value) : String(value);
   // the 16 slider parameters have their field's index (p_vca_level = B10)
   return index === Field.VCA_LEVEL && !is106 ? vcaLevel60V(value) : sliderV(value);
 }
 
 /** Key transpose as shown in the KEY TRANSPOSE tooltip (106 mode): "+3", "0", "-12". */
 export function keyTransposeV(value: number): string {
-  return hostValueString(NUM_HOST_PARAMS - 2, value, true);
+  return hostValueString(HOST_KEY_TRANSPOSE, value, true);
 }

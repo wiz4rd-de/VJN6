@@ -109,7 +109,7 @@ const range = (pre: string, n: number) => Array.from({ length: n }, (_, i) => `$
 /** Every control in visual order: §5.2 sections, each in the order the table lists its controls. */
 const ORDER: Record<'60' | '106', string[]> = {
   '60': [
-    'volume', 'oct-transpose', 'lfo-trig', 'bend-dco', 'bend-vcf', 'lever',
+    'volume', 'oct-transpose', 'lfo-trig', 'bend-dco', 'bend-vcf', 'portamento', 'porta-time', 'lever',
     'lfo-rate', 'lfo-delay', 'lfo-mode',
     'dco-lfo', 'dco-pwm', 'pwm-mode', 'pulse', 'saw', 'sub', 'sub-level', 'noise', // no RANGE in 60 mode (C-2)
     'hpf',

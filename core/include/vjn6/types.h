@@ -13,6 +13,7 @@ constexpr int kNumSliders = 16;
 constexpr int kNumSwitches = 9;
 constexpr int kNumFields = kNumSliders + kNumSwitches;  // 25
 constexpr int kNumSlots = 128;
+constexpr int kHpfBassBoost = 4;  // W8 = 4: the 106 bass boost in 60 mode; read as 0 (the same boost) in 106 mode
 constexpr int kNameMax = 12;
 
 // Patch fields: B0..B15 = 0..15, W0..W8 = 16..24 (§4.1).
@@ -43,8 +44,8 @@ struct Slot {
 // Performance settings (§4.2). The first 14 are host parameters f_* in §4.8 order.
 enum Perf : uint8_t {
   P_KEY_MODE = 0,     // 0 POLY 1, 1 POLY 2, 2 UNISON (106)
-  P_PORTA_ON,         // 0/1 (106)
-  P_PORTA_TIME,       // 0..127 (106)
+  P_PORTA_ON,         // 0/1
+  P_PORTA_TIME,       // 0..127
   P_BEND_DCO,         // 0..127
   P_BEND_VCF,         // 0..127
   P_LFO_TRIG_SENS,    // 0..127 (106)
@@ -121,7 +122,7 @@ inline int switchCount(int field) {
     case W_RANGE: return 3;
     case W_CHORUS: return 4;
     case W_PWM_SRC: return 3;
-    case W_HPF: return 4;
+    case W_HPF: return 5;
     default: return 2;
   }
 }

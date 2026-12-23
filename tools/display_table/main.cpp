@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     for (int f = 0; f <= W_HPF; ++f) {
       if (f >= kNumSliders && f != W_HPF) continue;
       const int ctxCount = (f == B_DCO_PWM) ? 3 : (f == B_VCF_ENV ? 2 : 1);
-      const int maxV = f == W_HPF ? 3 : 127;
+      const int maxV = f == W_HPF ? switchCount(W_HPF) - 1 : 127;
       for (int ctx = 0; ctx < ctxCount; ++ctx) {
         Patch p = initPatch();
         if (f == B_DCO_PWM) p.v[W_PWM_SRC] = static_cast<uint8_t>(ctx);
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
           first = false;
           o += "    {\"mode\":" + std::to_string(mode) + ",\"field\":" + std::to_string(f) + ",\"ctx\":" +
                std::to_string(ctx) + ",\"byte\":" + std::to_string(v) + ",\"v\":";
-          json::appendString(o, f == W_HPF ? std::to_string(v) : display::fieldV(f, v, m));
+          json::appendString(o, f == W_HPF ? (v != kHpfBassBoost ? std::to_string(v) : mode ? "0" : "BASS") : display::fieldV(f, v, m));
           o += ",\"engine\":";
           json::appendString(o, display::fieldEngineValue(f, v, m, p));
           o += "}";

@@ -70,6 +70,7 @@ Patch syxPatch(int seed) {
   p.v[W_SUB] = 1;
   if (p.v[W_CHORUS] == 3) p.v[W_CHORUS] = 1;
   if (p.v[W_PWM_SRC] == 2) p.v[W_PWM_SRC] = 1;
+  if (p.v[W_HPF] == kHpfBassBoost) p.v[W_HPF] = 0;  // the 106's position 0 is the boost
   return p;
 }
 std::string allInitBankJson() {

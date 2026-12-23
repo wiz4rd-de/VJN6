@@ -162,6 +162,60 @@ TEST_CASE("AC-E11.3 portamento", "[engine][E11]") {
   CHECK(std::fabs(startPitch - current) <= std::fabs(v0.portaStep) + 1e-9);
 }
 
+TEST_CASE("AC-E11.3 portamento in 60 mode: per voice, constant time, pitch and KYBD follow; off changes nothing",
+          "[engine][E11]") {
+  for (double fs : {44100.0, 48000.0, 96000.0}) {
+    Rig r(fs, Mode::J60, 2);
+    r.testPatch();
+    r.st().edit.v[B_VCF_KYBD] = 127;
+    r.st().edit.v[B_VCF_FREQ] = 40;
+    r.perf(P_PORTA_ON, 1);
+    r.perf(P_PORTA_TIME, 64);
+    r.toBoundary();
+    for (int i = 0; i < 6; ++i) r.noteOn(48 + i);
+    r.skip(static_cast<long>(0.05 * fs));
+    for (int v = 0; v < 6; ++v) {
+      CHECK(r.eng().voice(v).porta == 0.0);  // first notes do not glide
+      CHECK(r.eng().voice(v).portaTicks == 0);
+    }
+    for (int i = 0; i < 6; ++i) r.noteOff(48 + i);
+    r.skip(static_cast<long>(0.1 * fs));
+    // the next voice in rotary order glides from its own last pitch
+    r.noteOn(72);
+    r.skip(64);
+    int vi = -1;
+    for (int v = 0; v < 6; ++v)
+      if (r.eng().voice(v).note == 72) vi = v;
+    REQUIRE(vi >= 0);
+    const Voice& vc = r.eng().voice(vi);
+    CHECK(vc.porta < -18.0);
+    const double from = -vc.portaStep * (vc.portaTicks) - vc.porta;  // remaining path ends at 0
+    CHECK(std::fabs(from) < 1e-6);
+    double worstPitch = 0, worstCut = 0;
+    const double openCut = k::kCutoffBase60Hz * k::kCcal60[0] * std::pow(2.0, k::kCutoffSpan60Oct * 40.0 / 127.0);
+    long n = 64;
+    while (vc.portaTicks > 0 && n < static_cast<long>(3 * fs)) {
+      r.skip(32);
+      n += 32;
+      const double f = vc.inc * fs * 2;
+      worstPitch = std::max(worstPitch, std::fabs(1200.0 * std::log2(f / 440.0) - 100.0 * (72 + vc.porta - 69)));
+      worstCut = std::max(worstCut, std::fabs(vc.cutCur - std::log2(openCut) - (72 + vc.porta - 60) / 12.0));
+    }
+    const double expect = 3.0 * (64.0 / 127.0) * (64.0 / 127.0);
+    INFO("fs " << fs << " duration " << n / fs << " expected " << expect << " pitch error " << worstPitch << " cutoff error " << worstCut);
+    CHECK(std::fabs(n / fs / expect - 1.0) <= 0.03);
+    CHECK(worstPitch < 2.0);
+    CHECK(worstCut < 0.01);
+    CHECK(vc.porta == 0.0);
+    // switched off: a new note jumps
+    r.perf(P_PORTA_ON, 0);
+    r.noteOn(40);
+    r.skip(64);
+    for (int v = 0; v < 6; ++v)
+      if (r.eng().voice(v).note == 40) CHECK(r.eng().voice(v).porta == 0.0);
+  }
+}
+
 TEST_CASE("AC-E11.4 bender range and MIDI pitch bend mapping", "[engine][E11]") {
   for (Mode m : {Mode::J60, Mode::J106}) {
     const double range = m == Mode::J106 ? 1200.0 : 700.0;

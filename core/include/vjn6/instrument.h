@@ -81,6 +81,11 @@ struct Command {
   static Command setField(int field, int value, Source s = Source::Panel) {
     Command c; c.type = CommandType::SetField; c.a = uint8_t(field); c.i = value; c.src = s; return c;
   }
+  static constexpr uint8_t kFromBoostParam = 2;
+  // The host parameter s_hpf_boost: on writes W8 = 4, off writes 0 only while the boost is on (§4.8).
+  static Command hostBassBoost(bool on) {
+    Command c = setField(W_HPF, on ? kHpfBassBoost : 0, Source::Host); c.flags = kFromBoostParam; return c;
+  }
   static Command setPerf(int perf, int value, Source s = Source::Panel) {
     Command c; c.type = CommandType::SetPerf; c.a = uint8_t(perf); c.i = value; c.src = s; return c;
   }

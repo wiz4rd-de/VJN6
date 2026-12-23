@@ -35,7 +35,8 @@ inline uint8_t encodeSw2(const Patch& p) {
   if (eff(p, W_PWM_SRC) != 0) b |= 1u;  // ENV (60 only) is exported as MANUAL
   if (eff(p, W_VCF_POL)) b |= 1u << 1;
   if (eff(p, W_VCA_MODE)) b |= 1u << 2;
-  b |= static_cast<uint8_t>((3 - eff(p, W_HPF)) << 3);
+  const int hpf = eff(p, W_HPF);
+  b |= static_cast<uint8_t>((3 - (hpf == kHpfBassBoost ? 0 : hpf)) << 3);  // the 106's position 0 is the boost
   return b;
 }
 

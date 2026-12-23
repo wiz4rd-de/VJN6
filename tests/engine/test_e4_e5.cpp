@@ -42,8 +42,10 @@ double hpfMag(Mode m, int pos, double f) {
   auto hp = [](double f0, double fc) { return f0 / std::sqrt(f0 * f0 + fc * fc); };
   if (m == Mode::J60) {
     const double c[4] = {0, 122.0, 269.0, 571.0};
-    return pos == 0 ? 1.0 : hp(f, c[pos]);
+    if (pos < 4) return pos == 0 ? 1.0 : hp(f, c[pos]);
+    pos = 0;  // 60 mode W8 = 4: the 106 bass boost
   }
+  if (pos == 4) pos = 0;  // 106 mode reads 4 as 0
   if (pos == 1) return 1.0;
   if (pos == 2) return hp(f, 236.0);
   if (pos == 3) return hp(f, 754.0);
@@ -69,7 +71,7 @@ double interpGain(const std::vector<double>& h, double binHz, double f) {
 TEST_CASE("AC-E4.1 HPF positions match the analytic response", "[engine][E4]") {
   for (Mode m : {Mode::J60, Mode::J106}) {
     double shelfAt5k = 0, flatAt5k = 0;
-    for (int pos = 0; pos < 4; ++pos) {
+    for (int pos = 0; pos < switchCount(W_HPF); ++pos) {
       const double fs = 96000.0;
       Rig r(fs, m, 2);
       r.testPatch();

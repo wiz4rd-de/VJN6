@@ -171,7 +171,7 @@ void checkSlotSelection(const std::function<void(VJN6AudioProcessor&)>& select, 
   host.run(static_cast<int>(2.0 * 48000 / 512) + 4);  // the selection, then 2 s
 
   CHECK(snapshotOf(*p)->currentSlot == slot);
-  for (int i = 0; i < 40; ++i) {
+  for (int i = 0; i < 41; ++i) {
     INFO("host parameter " << i);
     const bool fieldChanged = i < vjn6::kNumFields && from.v[i] != to.v[i];
     CHECK(listener.changes[static_cast<size_t>(i)] == (fieldChanged ? 1 : 0));

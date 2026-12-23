@@ -327,6 +327,19 @@ behaviour, no new state/setting/UI), conflicts and retuned constants. Newest ent
   closed with no files; "IndexedDB disabled" hides `window.indexedDB`.
 - **Lever rounding**: ±30 px gives −4095 / +4096 (Math.round of ±4095.5); both are +-0.5 of the lever range.
 
+## 106 extras in 60 mode (v3.3, December 2026)
+
+- **Bass boost is W8 = 4, not a new field.** Files, state and SysEx keep their layout; 106 mode and older versions
+  read the unknown value as 0, which is the same boost on the 106. Exported SysEx writes HPF 0.
+- **Separate host parameter.** A fifth `s_hpf` choice would have rescaled the normalised values and shifted
+  existing HPF automation, so `s_hpf_boost` is appended as parameter 41.
+- **Portamento uses the 106 law** (constant time, linear in semitones), advanced every 32-sample control step.
+  A project last saved with PORTAMENTO on in 106 mode and then switched to 60 now glides there too.
+- **Panel:** PORTA ON and TIME sit in the controller box because the 60 memory row is full. The HPF switch moved
+  10 px left to make room for the `BASS` label.
+- **Not moved:** POLY 2 / UNISON, DCO RANGE, key transpose, the LFO push zone, 128 panel slots, SysEx transmit.
+- **Baselines:** the five 60-mode screenshots were regenerated; the 106 ones are unchanged.
+
 ## v3.2 — Juno-60 corrections (VJN6-J60-CORRECTIONS-KICKOFF.md)
 
 Guardrail for every item: 106 mode unchanged. The regression guard is the baseline recorded from 209a8ab

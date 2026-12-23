@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "PluginEditor.h"
+#include "vjn6/display.h"
 #include "vjn6/files.h"
 
 // Internal core headers (keyboard-play default, state codec); not written for JUCE's warning set.
@@ -25,6 +26,9 @@ constexpr int kDefaultBlock = 512;
 constexpr std::size_t kMaxFileRead = (1u << 20) + 1;  // over 1 MiB is rejected by files::parse
 
 int nativeOf(int index, const vjn6::Patch& edit, const vjn6::PerfSettings& perf) {
+  const bool boost = edit.v[vjn6::W_HPF] == vjn6::kHpfBassBoost;
+  if (index == vjn6::display::kHostBassBoost) return boost ? 1 : 0;
+  if (index == vjn6::W_HPF && boost) return 0;
   if (index < vjn6::kNumFields) return edit.v[index];
   return perf.v[perfForHostIndex(index)];
 }
@@ -408,6 +412,14 @@ void VJN6AudioProcessor::handleEvent(const vjn6::Event& e) {
   if (eventObserver) eventObserver(e);
   switch (e.type) {
     case vjn6::EventType::FieldChanged:
+      if (e.a == vjn6::W_HPF) {
+        // one field, two host parameters: the one the host did not write is always brought in line
+        const auto origin = static_cast<vjn6::Origin>(e.b);
+        const bool boost = e.i == vjn6::kHpfBassBoost;
+        onParameterEvent(vjn6::W_HPF, boost ? 0 : e.i, boost ? vjn6::Origin::HostProgram : origin);
+        onParameterEvent(vjn6::display::kHostBassBoost, boost ? 1 : 0, boost ? origin : vjn6::Origin::HostProgram);
+        break;
+      }
       onParameterEvent(hostIndexForField(e.a), e.i, static_cast<vjn6::Origin>(e.b));
       break;
     case vjn6::EventType::PerfChanged: {

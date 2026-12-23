@@ -43,8 +43,8 @@ web page.
 | i | Setting | Range | Default |
 | ---: | --- | --- | ---: |
 | 0 | Key mode: 0 POLY 1, 1 POLY 2, 2 UNISON (106) | 0–2 | 0 |
-| 1 | Portamento on (106) | 0–1 | 0 |
-| 2 | Portamento time (106) | 0–127 | 32 |
+| 1 | Portamento on | 0–1 | 0 |
+| 2 | Portamento time | 0–127 | 32 |
 | 3 | Bender DCO sensitivity | 0–127 | 64 |
 | 4 | Bender VCF sensitivity | 0–127 | 0 |
 | 5 | LFO trigger sensitivity (106) | 0–127 | 64 |

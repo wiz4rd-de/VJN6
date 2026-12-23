@@ -36,7 +36,8 @@ std::string fieldEngineValue(int field, int byte, Mode m, const Patch& ctx);
 std::string perfEngineValue(int perf, int value, Mode m);
 
 // ---- host parameters (§4.8) ----
-constexpr int kNumHostParams = 40;
+constexpr int kNumHostParams = 41;
+constexpr int kHostKeyTranspose = 38, kHostTune = 39, kHostBassBoost = 40;
 struct HostParamInfo {
   const char* id;
   const char* name;

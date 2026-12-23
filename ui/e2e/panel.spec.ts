@@ -30,6 +30,7 @@ const BOTH: Record<string, Target> = {
   volume: { perf: P.VOLUME },
   'bend-dco': { perf: P.BEND_DCO },
   'bend-vcf': { perf: P.BEND_VCF },
+  'porta-time': { perf: P.PORTA_TIME },
   lever: { lever: true },
   ...Object.fromEntries(Object.entries(SLIDERS).map(([id, field]) => [id, { field }])),
   'pwm-mode': { field: F.PWM_SRC },
@@ -50,6 +51,7 @@ const BOTH: Record<string, Target> = {
 
 const ONLY_60: Record<string, Target> = {
   'oct-transpose': { perf: P.OCT_TRANSPOSE },
+  portamento: { perf: P.PORTA_ON }, // both modes, but at a different place
   'lfo-trig': { button: true },
   'lfo-mode': { perf: P.LFO_TRIG_MODE },
   sub: { field: F.SUB },
@@ -63,7 +65,6 @@ const ONLY_60: Record<string, Target> = {
 /** RANGE is 106-only: the Juno-60 has no DCO RANGE control (C-2). */
 const ONLY_106: Record<string, Target> = {
   'lfo-trig-sens': { perf: P.LFO_TRIG_SENS },
-  'porta-time': { perf: P.PORTA_TIME },
   'range-16': { field: F.RANGE },
   'range-8': { field: F.RANGE },
   'range-4': { field: F.RANGE },
@@ -234,8 +235,8 @@ test.describe('AC-P1.1 control map (UI part)', () => {
       }
       // mode-specific forms of shared controls (§5.2)
       if (mode === '60') {
-        await expect(ctl(page, 'hpf')).toHaveAttribute('data-field', 'field'); // 4-position switch
-        await expect(ctl(page, 'hpf-pos-3')).toHaveCount(1);
+        await expect(ctl(page, 'hpf')).toHaveAttribute('data-field', 'field'); // 5-position switch
+        await expect(page.locator('[data-testid^="ctl-hpf-pos-"]')).toHaveText(['3', '2', '1', '0', 'BASS']);
         await expect(ctl(page, 'pwm-mode-pos-2')).toHaveText('ENV');
         await expect(ctl(page, 'vcf-pol-pos-1')).toHaveText('−');
         await expect(page.getByTestId('text-range'), 'no RANGE legend in the DCO box (C-2)').toHaveCount(0);

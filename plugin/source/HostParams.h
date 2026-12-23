@@ -1,4 +1,4 @@
-// The 40 host parameters of SPEC §4.8 as JUCE parameters.
+// The 41 host parameters of SPEC §4.8 as JUCE parameters.
 //
 // Host writes are detected in valueChanged(): every setValue() that does not happen inside an
 // OwnWriteScope (the plugin reporting a core change to the host) is a host write and is handed to
@@ -13,7 +13,7 @@
 
 namespace vjn6plugin {
 
-constexpr int kNumHostParams = 40;
+constexpr int kNumHostParams = 41;
 
 class HostWriteListener {
  public:

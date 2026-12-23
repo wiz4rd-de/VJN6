@@ -2436,6 +2436,7 @@
     {"mode":0,"field":24,"ctx":0,"byte":1,"v":"1","engine":"122 Hz"},
     {"mode":0,"field":24,"ctx":0,"byte":2,"v":"2","engine":"269 Hz"},
     {"mode":0,"field":24,"ctx":0,"byte":3,"v":"3","engine":"571 Hz"},
+    {"mode":0,"field":24,"ctx":0,"byte":4,"v":"BASS","engine":"bass boost"},
     {"mode":1,"field":0,"ctx":0,"byte":0,"v":"0.0","engine":"0.0400 Hz"},
     {"mode":1,"field":0,"ctx":0,"byte":1,"v":"0.1","engine":"0.121 Hz"},
     {"mode":1,"field":0,"ctx":0,"byte":2,"v":"0.2","engine":"0.202 Hz"},
@@ -4871,7 +4872,8 @@
     {"mode":1,"field":24,"ctx":0,"byte":0,"v":"0","engine":"bass boost"},
     {"mode":1,"field":24,"ctx":0,"byte":1,"v":"1","engine":"flat"},
     {"mode":1,"field":24,"ctx":0,"byte":2,"v":"2","engine":"236 Hz"},
-    {"mode":1,"field":24,"ctx":0,"byte":3,"v":"3","engine":"754 Hz"}
+    {"mode":1,"field":24,"ctx":0,"byte":3,"v":"3","engine":"754 Hz"},
+    {"mode":1,"field":24,"ctx":0,"byte":4,"v":"0","engine":"bass boost"}
   ],
   "knobs": [
     {"mode":0,"perf":15,"byte":0,"v":"0.0","engine":"-inf dB"},
@@ -9552,7 +9554,9 @@
     {"index":39,"id":"g_tune","value":124,"text":"+46.9"},
     {"index":39,"id":"g_tune","value":125,"text":"+47.7"},
     {"index":39,"id":"g_tune","value":126,"text":"+48.4"},
-    {"index":39,"id":"g_tune","value":127,"text":"+49.2"}
+    {"index":39,"id":"g_tune","value":127,"text":"+49.2"},
+    {"index":40,"id":"s_hpf_boost","value":0,"text":"OFF"},
+    {"index":40,"id":"s_hpf_boost","value":1,"text":"ON"}
   ],
   "host60": [
     {"index":0,"id":"p_lfo_rate","value":0,"text":"0.0"},
@@ -12439,6 +12443,8 @@
     {"index":39,"id":"g_tune","value":124,"text":"+46.9"},
     {"index":39,"id":"g_tune","value":125,"text":"+47.7"},
     {"index":39,"id":"g_tune","value":126,"text":"+48.4"},
-    {"index":39,"id":"g_tune","value":127,"text":"+49.2"}
+    {"index":39,"id":"g_tune","value":127,"text":"+49.2"},
+    {"index":40,"id":"s_hpf_boost","value":0,"text":"OFF"},
+    {"index":40,"id":"s_hpf_boost","value":1,"text":"ON"}
   ]
 }

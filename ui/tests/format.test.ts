@@ -117,6 +117,8 @@ describe('AC-P5.1 TS display formatter reproduces the core table', () => {
     expect(perfTooltip('TUNE', Perf.TUNE, 77, true)).toBe('TUNE +10.2 = +10.2 cents');
     expect(perfTooltip('VOLUME', Perf.VOLUME, 0, false)).toBe('VOLUME 0.0 = -inf dB');
     expect(fieldTooltip('HPF', Field.HPF, 0, true, init)).toBe('HPF 0 = bass boost');
+    expect(fieldTooltip('HPF', Field.HPF, 4, false, init)).toBe('HPF BASS = bass boost');
+    expect(fieldTooltip('HPF', Field.HPF, 4, true, init)).toBe('HPF 0 = bass boost'); // 106 mode reads 4 as 0
   });
 });
 

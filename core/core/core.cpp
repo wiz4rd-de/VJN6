@@ -141,6 +141,8 @@ void Core::hostParam(int index, int value, int sampleOffset) {
     p.cmd = Command::setPerf(index - kNumFields, value, Source::Host);
   } else if (index == kNumFields + kNumHostPerf) {
     p.cmd = Command::setPerf(P_TUNE, value, Source::Host);
+  } else if (index == kNumFields + kNumHostPerf + 1) {
+    p.cmd = Command::hostBassBoost(value != 0);
   } else {
     return;
   }
@@ -223,6 +225,12 @@ void Core::handleCommand(const Command& c) {
   switch (c.type) {
     case CommandType::SetField: {
       if (c.a >= kNumFields) return;
+      if (c.src == Source::Host && c.a == W_HPF) {
+        // s_hpf reads 0 while the boost is on, and s_hpf_boost off leaves positions 0-3 alone (§4.8)
+        const bool boosted = st_.edit.v[W_HPF] == kHpfBassBoost;
+        const bool fromBoostParam = (c.flags & Command::kFromBoostParam) != 0;
+        if (c.i == 0 && boosted != fromBoostParam) return;
+      }
       if (panel) cancelArming(true, true);
       setField(c.a, c.i, o, panel);
       return;
@@ -277,7 +285,7 @@ void Core::handleCommand(const Command& c) {
           return;
         }
         case Button::Portamento:
-          if (is106) setPerf(P_PORTA_ON, st_.perf.v[P_PORTA_ON] ? 0 : 1, o);
+          setPerf(P_PORTA_ON, st_.perf.v[P_PORTA_ON] ? 0 : 1, o);
           return;
         case Button::Hold:
           if (!is106) setPerf(P_HOLD, st_.perf.v[P_HOLD] ? 0 : 1, o);
@@ -1010,10 +1018,10 @@ void Core::handleCC(int cc, int v, uint32_t /*source*/) {
       return;
     case 87: setPerf(P_BEND_DCO, v, o); return;
     case 5:
-      if (is106) setPerf(P_PORTA_TIME, v, o);
+      setPerf(P_PORTA_TIME, v, o);
       return;
     case 65:
-      if (is106) setPerf(P_PORTA_ON, v >= 64 ? 1 : 0, o);
+      setPerf(P_PORTA_ON, v >= 64 ? 1 : 0, o);
       return;
     case 64:
       pedalMidi_ = v >= 64;
@@ -1264,11 +1272,11 @@ uint64_t Core::buttonLeds(uint64_t* blink) const {
   if (is106) set(L_RANGE16 + eff(W_RANGE));  // RANGE exists in 106 mode only (§5.2)
   if (eff(W_PULSE)) set(L_PULSE);
   if (eff(W_SAW)) set(L_SAW);
+  if (st_.perf.v[P_PORTA_ON]) set(L_PORTA);
   int ch = eff(W_CHORUS);
   if (is106) {
     if (ch == 3) ch = 1;
     set(ch == 0 ? L_CHORUS_OFF : ch == 1 ? L_CHORUS_I : L_CHORUS_II);
-    if (st_.perf.v[P_PORTA_ON]) set(L_PORTA);
     const int km = st_.perf.v[P_KEY_MODE];
     if (km == 0 || km == 2) set(L_POLY1);
     if (km == 1 || km == 2) set(L_POLY2);

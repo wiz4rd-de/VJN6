@@ -1,6 +1,12 @@
 # VJN6 — Product Spec
 
-Nov 6, 2026 · Marco Funk · v3.2
+Dec 23, 2026 · Marco Funk · v3.3
+
+**Changelog v3.3 — 106 extras in 60 mode** (60 mode keeps its own character; 106 mode is unchanged):
+
+- **D-1** Bass boost: 60 mode gets a fifth HPF position, `BASS` (W8 = 4), below 0, with the 106's position-0 low shelf. 106 mode reads 4 as 0, which is the same boost (§4.1, §4.5, §5.2, R-E4, R-P5, AC-E4.1).
+- **D-2** Portamento works in both modes; in 60 mode it has a PORTA ON button and a TIME knob in the controller box (§4.2, §5.2, F-9, R-E5, R-E11, R-M1, AC-E11.3).
+- **D-3** Host parameter 41, `s_hpf_boost`, is appended; the first 40 keep their index, range and automation (§4.8, AC-PL2).
 
 **Changelog v3.2 — Juno-60 corrections** (60 mode only, from Roland's Juno-60 Owner's Manual; 106 mode is unchanged, the default bank is shared):
 
@@ -131,7 +137,7 @@ A patch is 16 slider bytes plus 9 switch fields. In the rest of this spec, slide
 | W5 | PWM source | 0 LFO, 1 MANUAL, 2 ENV **60** | 2 is read as 1 |
 | W6 | VCF envelope polarity | 0 normal, 1 inverted |  |
 | W7 | VCA mode | 0 ENV, 1 GATE |  |
-| W8 | HPF position | 0–3 (meaning differs by mode, R-E4) |  |
+| W8 | HPF position | 0–3 (meaning differs by mode, R-E4), 4 bass boost **60** | 4 is read as 0 (the same boost) |
 
 **Raw bytes and effective values.** All fields hold 0–127 and are stored as received. A switch field outside its range is read as 0. The mode-specific readings above apply only while rendering and displaying; the stored field keeps its value, so switching 106 → 60 → 106 is lossless.
 
@@ -140,7 +146,7 @@ A patch is 16 slider bytes plus 9 switch fields. In the rest of this spec, slide
 | Setting | Mode | Range | Default |
 | --- | --- | --- | --- |
 | Key mode | 106 | 0 POLY 1, 1 POLY 2, 2 UNISON | 0 |
-| Portamento on / time | 106 | 0–1 / 0–127 | off / 32 |
+| Portamento on / time | both | 0–1 / 0–127 | off / 32 |
 | Bender DCO sensitivity | both | 0–127 | 64 |
 | Bender VCF sensitivity | both | 0–127 | 0 |
 | LFO trigger sensitivity | 106 | 0–127 | 64 |
@@ -209,7 +215,7 @@ Manufacturer 0x41 only. `n` = MIDI channel − 1. All data bytes are 0–127.
 |  | 3–4 | HPF, reversed: `hpf = 3 − ((sw2 >> 3) & 3)` |
 |  | 5–6 | 0 |
 
-**Mapping rules.** Range: exactly one of bits 0–2 set → that range; none or several set → 8′. Chorus: bit 5 = 1 → W4 = 0; else bit 6 → W4 = 1 or 2. The 60-only states have no SysEx form: on **export** W3 = 0 is written as d15 = 0, W4 = 3 as Chorus I, W5 = 2 as MANUAL; on **import** of a `30`/`31` message W3 = 1. A received sw1 or sw2 (in a dump or a parameter change) sets only the fields that byte encodes: sw1 → W0, W1, W2, W4; sw2 → W5, W6, W7, W8. Bits 5–6 of sw2 are written as 0 and ignored on receive. **Canonical** form: range one-hot, sw1 bit 6 = 0 when chorus is off, sw2 bits 5–6 = 0.
+**Mapping rules.** Range: exactly one of bits 0–2 set → that range; none or several set → 8′. Chorus: bit 5 = 1 → W4 = 0; else bit 6 → W4 = 1 or 2. The 60-only states have no SysEx form: on **export** W3 = 0 is written as d15 = 0, W4 = 3 as Chorus I, W5 = 2 as MANUAL, W8 = 4 as HPF 0 (the 106's boost); on **import** of a `30`/`31` message W3 = 1. A received sw1 or sw2 (in a dump or a parameter change) sets only the fields that byte encodes: sw1 → W0, W1, W2, W4; sw2 → W5, W6, W7, W8. Bits 5–6 of sw2 are written as 0 and ignored on receive. **Canonical** form: range one-hot, sw1 bit 6 = 0 when chorus is off, sw2 bits 5–6 = 0.
 
 **Channel.** Received SysEx is accepted on any channel (D: the hardware's behaviour is disputed). SysEx sent over MIDI carries the receive channel; SysEx written to files uses n = 0.
 
@@ -249,8 +255,9 @@ The blob begins with the magic `"VJN6"` and a u16 version (1), and ends with a C
 | Switches | 9 | `AudioParameterChoice` with the §4.1 value names | `s_range`, `s_pulse`, `s_saw`, `s_sub`, `s_chorus`, `s_pwm_src`, `s_vcf_pol`, `s_vca_mode`, `s_hpf` |
 | Performance | 14 | Int / Choice / Bool as §4.2 | `f_key_mode`, `f_porta_on`, `f_porta_time`, `f_bend_dco`, `f_bend_vcf`, `f_lfo_trig_sens`, `f_lfo_trig_mode`, `f_hold`, `f_arp_on`, `f_arp_mode`, `f_arp_range`, `f_arp_rate`, `f_oct_transpose`, `f_key_transpose` |
 | Master tune | 1 | `AudioParameterInt` 0–127 | `g_tune` |
+| Bass boost | 1 | `AudioParameterBool` | `s_hpf_boost` |
 
-That is 16 + 9 + 14 + 1 = **40** host parameters, in the order of this table. Display names do not change with the mode: sliders and switches use the §4.1 "Parameter" names with an initial capital (`LFO rate`, `Sub on`); performance parameters: `Key mode`, `Portamento on`, `Portamento time`, `Bender DCO sensitivity`, `Bender VCF sensitivity`, `LFO trigger sensitivity`, `LFO trigger mode`, `Hold`, `Arpeggio on`, `Arpeggio mode`, `Arpeggio range`, `Arpeggio rate`, `Octave transpose`, `Key transpose`; `Master tune`. Value strings follow R-P5 and R-P6: sliders 0.0–10.0 (`v/12.7`, one decimal), except `p_vca_level`, whose string follows the active mode: signed `-5.0`…`+5.0` (`v/12.7 − 5`) in 60 mode, 0.0–10.0 in 106 mode; choices: range `16'`, `8'`, `4'`; on/off fields `OFF`, `ON`; chorus `OFF`, `I`, `II`, `I+II (60)`; PWM source `LFO`, `MANUAL`, `ENV (60)`; polarity `NORMAL`, `INVERTED`; VCA `ENV`, `GATE`; HPF `0`–`3`; key mode `POLY 1`, `POLY 2`, `UNISON`; LFO trigger mode `AUTO`, `MANUAL`; arpeggio mode `UP`, `U&D`, `DOWN`; arpeggio range `1`–`3`; octave transpose `D`, `N`, `U`; key transpose `-12`…`+12`; tune in cents with one decimal and sign (`+10.2`). Parameters the active mode does not use are still exposed, with their effect as §4.1 and §4.2 (for example `s_range` in 60 mode, which has no effect). A host write of an unchanged value has no effect. Name, bank, MIDI channel, omni, MIDI function, memory protect, master volume and the §4.4 settings live only in state.
+That is 16 + 9 + 14 + 1 + 1 = **41** host parameters, in the order of this table. `s_hpf_boost` (`HPF bass boost`) and `s_hpf` share W8: `s_hpf_boost` is on while W8 = 4, and `s_hpf` then reads 0. Turning the boost on writes 4; turning it off writes 0, and does nothing when W8 is not 4; `s_hpf` = 1–3 replaces the boost; a host write of `s_hpf` = 0 during the boost is no change. `s_hpf` keeps its four values, so existing automation keeps its meaning. Display names do not change with the mode: sliders and switches use the §4.1 "Parameter" names with an initial capital (`LFO rate`, `Sub on`); performance parameters: `Key mode`, `Portamento on`, `Portamento time`, `Bender DCO sensitivity`, `Bender VCF sensitivity`, `LFO trigger sensitivity`, `LFO trigger mode`, `Hold`, `Arpeggio on`, `Arpeggio mode`, `Arpeggio range`, `Arpeggio rate`, `Octave transpose`, `Key transpose`; `Master tune`. Value strings follow R-P5 and R-P6: sliders 0.0–10.0 (`v/12.7`, one decimal), except `p_vca_level`, whose string follows the active mode: signed `-5.0`…`+5.0` (`v/12.7 − 5`) in 60 mode, 0.0–10.0 in 106 mode; choices: range `16'`, `8'`, `4'`; on/off fields `OFF`, `ON`; chorus `OFF`, `I`, `II`, `I+II (60)`; PWM source `LFO`, `MANUAL`, `ENV (60)`; polarity `NORMAL`, `INVERTED`; VCA `ENV`, `GATE`; HPF `0`–`3`; key mode `POLY 1`, `POLY 2`, `UNISON`; LFO trigger mode `AUTO`, `MANUAL`; arpeggio mode `UP`, `U&D`, `DOWN`; arpeggio range `1`–`3`; octave transpose `D`, `N`, `U`; key transpose `-12`…`+12`; tune in cents with one decimal and sign (`+10.2`). Parameters the active mode does not use are still exposed, with their effect as §4.1 and §4.2 (for example `s_range` in 60 mode, which has no effect). A host write of an unchanged value has no effect. Name, bank, MIDI channel, omni, MIDI function, memory protect, master volume and the §4.4 settings live only in state.
 
 **Host programs:** 128, one per slot, named after the slot name; renames and imports update the host's program names. Selecting program *i* selects slot *i* + 1 (F-4) in every mode and MIDI function, and never transmits. Selecting the program that equals the current slot does nothing (so a host's restore call does not reload an EDITED buffer). The current program is the current slot − 1.
 
@@ -268,10 +275,10 @@ The panel is one row of sections, left to right, each a labelled box, above a me
 
 | Section | Box | 60 mode contents | 106 mode contents |
 | --- | --- | --- | --- |
-| Controller | 20, 60, 180, 400 | VOLUME knob; OCTAVE TRANSPOSE D/N/U switch; LFO TRIG button (momentary); DCO / VCF bender sensitivity knobs; lever | VOLUME knob; DCO / VCF bender sensitivity knobs; LFO TRIG sensitivity knob; PORTAMENTO TIME knob; lever with push zone |
+| Controller | 20, 60, 180, 400 | VOLUME knob; OCTAVE TRANSPOSE D/N/U switch; LFO TRIG button (momentary); DCO / VCF bender sensitivity knobs; PORTA ON button, PORTAMENTO TIME knob; lever | VOLUME knob; DCO / VCF bender sensitivity knobs; LFO TRIG sensitivity knob; PORTAMENTO TIME knob; lever with push zone |
 | LFO | 216, 60, 100, 400 | RATE, DELAY TIME sliders; AUTO/MAN switch | RATE, DELAY TIME sliders |
 | DCO | 332, 60, 300, 400 | LFO, PWM sliders; PWM switch LFO/MAN/ENV; PULSE, SAW, SUB buttons; SUB LEVEL, NOISE sliders (no RANGE: the Juno-60 has none; its place stays empty panel, because PULSE and SAW are shared with 106 mode and do not move) | LFO, PWM sliders; PWM switch LFO/MAN; RANGE 16′/8′/4′ buttons; PULSE, SAW buttons; SUB, NOISE sliders |
-| HPF | 648, 60, 60, 400 | 4-position switch 0–3 (0 at bottom) | 4-position slider 0–3 (0 at bottom) |
+| HPF | 648, 60, 60, 400 | 5-position switch 3, 2, 1, 0, BASS (top to bottom; BASS writes W8 = 4) | 4-position slider 0–3 (0 at bottom) |
 | VCF | 724, 60, 230, 400 | FREQ, RES sliders; polarity switch +/−; ENV, LFO, KYBD sliders | FREQ, RES, ENV, LFO, KYBD sliders; polarity switch NORMAL/INVERTED |
 | VCA | 970, 60, 90, 400 | ENV/GATE switch; LEVEL slider (centre-zero, −5…+5) | ENV/GATE switch; LEVEL slider |
 | ENV | 1076, 60, 160, 400 | A, D, S, R sliders | same |
@@ -402,9 +409,9 @@ KEY TRANSPOSE arms (`t-`). The next note-on in 24–108 from any source sets key
 - **HOLD** on: the notes whose keys are down at that moment, and every note played after, join the **HOLD set**; note-offs do not release notes in the HOLD set. The HOLD set is replaced when a new key is pressed while no keys are physically down. The set holds at most 6 notes; a 7th keeps the newest 6. HOLD off releases every note of the HOLD set whose key is no longer down.
 - **ARPEGGIO** on: the arpeggio notes are the distinct notes that are physically down, in the HOLD set, or held by CC64. They are played one at a time per R-E11. With no arpeggio notes, nothing plays; when notes arrive again, the arpeggio starts from its first step.
 
-### F-9 Portamento (106 mode)
+### F-9 Portamento (both modes)
 
-PORTAMENTO on: every new note glides from its voice's current pitch over the portamento time (R-E11). A voice's first note after start, `prepare`, a key-mode change or a mode switch does not glide.
+PORTAMENTO on: every new note glides from its voice's current pitch over the portamento time (R-E11). A voice's first note after start, `prepare`, a key-mode change or a mode switch does not glide. Arpeggio steps do not glide.
 
 ### F-10 Bank manager
 
@@ -471,7 +478,7 @@ The sound-engine rules define what VJN6 sounds like; the engine tests in §13.1 
 - **Noise:** one white generator at the host rate, fully correlated across voices (SN: one 2SC945 feeds all voices), upsampled into the voice path. No further band limit (D; a \~5 kHz limit is claimed by one source).
 - **Mix:** `x = saw·W2 + pulse·W1 + sub + noise`, then a 1-pole DC blocker at 0.35 Hz (CA: 10 µF into 44.9 kΩ on the 106; used for both modes, D).
 
-**R-E4 HPF.** Passive first-order sections, positions 0–3 (CA, single schematic reading; ±20 %).
+**R-E4 HPF.** Passive first-order sections, positions 0–3 (CA, single schematic reading; ±20 %). Position 4 (`BASS`) is an addition to 60 mode, not a Juno-60 feature (D); the 60 panel and its tooltip show it as `BASS`.
 
 | Position | 60 mode | 106 mode |
 | --- | --- | --- |
@@ -479,6 +486,7 @@ The sound-engine rules define what VJN6 sounds like; the engine tests in §13.1 
 | 1 | 1-pole HP, 122 Hz | flat |
 | 2 | 1-pole HP, 269 Hz | 1-pole HP, 236 Hz |
 | 3 | 1-pole HP, 571 Hz | 1-pole HP, 754 Hz |
+| 4 | the 106's position-0 low shelf | read as 0 |
 
 Implemented as TPT/bilinear sections at the oversampled rate. The 60's corner dependence on VCA LEVEL is not modelled (D).
 
@@ -489,7 +497,7 @@ Implemented as TPT/bilinear sections at the oversampled rate. The 60's corner de
 - **Resonance law:** `k = k_max · r^1.5`, r = B6/127, k\_max = 4.5 (106 mode) / 4.35 (60 mode) (D: chosen so that the steady self-oscillation amplitude equals the service-note levels 0.40 / 0.33 of R-E2; a reference simulation of these equations gives 0.405 / 0.341; onset of self-oscillation k = 4 at r = 0.925 / 0.946, i.e. RES byte ≥ 118 / ≥ 121).
 - **Calibration factor c\_cal** (derived, one value per mode and oversampling factor): the saturating stages lower the self-oscillation frequency by a constant ratio (reference simulation: 0.888 in 106 mode, 0.916 in 60 mode, independent of fc). c\_cal is the reciprocal of that ratio as measured on the implemented solver (expected ≈ 1.126 / 1.092), so that the calibration identity below holds at every supported host rate — the software equivalent of the service-note trim. It is stored in `constants.h` and recorded in `DECISIONS.md`; if one value per mode and factor cannot hold AC-E5.1 at all tested rates, c\_cal may be a function of the oversampled rate (latitude, §14).
 - **Q compensation:** `g_in = 1 + 0.23·k` (D, fitted to KR-106 data: the Junos pass a scaled input copy through the feedback OTA; this gives −8.6 dB pass-band loss at k = 4.5 instead of −14.8 dB).
-- **Key note for KYBD:** `n_k` = incoming note + transpose in semitones (60: octave transpose, 106: key transpose) + the voice's portamento offset in semitones (106), excluding RANGE, bend and LFO.
+- **Key note for KYBD:** `n_k` = incoming note + transpose in semitones (60: octave transpose, 106: key transpose) + the voice's portamento offset in semitones, excluding RANGE, bend and LFO.
 - **Modulation terms:** env = the voice envelope 0…1; pol = +1 / −1 (W6); lfo = the LFO triangle −1…+1 multiplied by its delay gain (R-E8); lever −1…+1 (R-E11); bVCF = bender VCF sensitivity; F = B5, E = B7, L = B8, K = B9.
 - **Cutoff, 60 mode:** `fc = 28.1 · 2^( 10.5·F/127 + 10·(E/127)·env·pol + 6·(L/127)·lfo + 4·(bVCF/127)·lever + (K/127)·(n_k − 60)/12 )` Hz (SN: 248 Hz at FREQ 3/10 = byte 38 with KYBD max at C4; env 10 oct, LFO 6 oct, bend ±4 oct; CA: \~28 Hz–40 kHz span).
 - **Cutoff, 106 mode:** on each control tick `W = clamp( round( 128·F + 1143·( 14.2·(E/127)·env·pol + 3.5·(L/127)·lfo + 3.5·(bVCF/127)·lever + (K/127)·(n_k − 60)/12 ) ), 0, 16383 )` and `fc = 5.53 · 2^(W/1143)` Hz (CA: slave-CPU routine, 14.2 oct env depth; SN prints 5 Hz–50 kHz, env "14 oct", LFO 3.5 oct, bend 3.5 oct; 248 Hz ↔ W = 6272).
@@ -552,7 +560,7 @@ Sustain S = B13/127, linear.
 - **Key-mode change** with notes sounding: all voices are released; new notes use the new key mode.
 - **A stolen voice** retriggers from its current level (R-E7).
 - **Hold (60):** F-8. **Hold pedal (CC64):** voices whose keys go up while CC64 ≥ 64 stay held; they release when CC64 goes below 64, unless HOLD latches them.
-- **Portamento (106):** per voice, from the voice's current pitch (none on its first note, F-9), linear in semitones, constant time `T = 3 s × (t/127)²` (D; no printed range). In UNISON all six voices glide together. CC65 ≥ 64 turns it on, < 64 off; CC5 sets the time.
+- **Portamento:** both modes (an addition to 60 mode, D); per voice, from the voice's current pitch (none on its first note, F-9), linear in semitones, constant time `T = 3 s × (t/127)²` (D; no printed range), advanced once per control step. In 60 mode each voice of the rotary assignment glides from its own last pitch, like POLY 1 and 2. In UNISON all six voices glide together. CC65 ≥ 64 turns it on, < 64 off; CC5 sets the time.
 - **Bender:** lever −1…+1. DCO: ±700 cents (60) / ±1200 cents (106) × bDCO/127 (SN). VCF: R-E5. In 106 mode the lever value is read as `round(lever·127)/127` (8-bit read with exact centre and ends, CA). MIDI pitch bend maps v = 0…16383 → lever = clamp((v − 8192)/8191, −1, 1).
 - **Arpeggio (60):** rate `f = 1.5 · 33.3^(x)` steps/s, x = rate/127 (SN: 1.5–50 Hz), modes UP / U&D / DOWN over 1–3 octaves (SN), stepping through the arpeggio notes (F-8) in pitch order, each further octave 12 semitones up; steps whose note would exceed 127 are skipped; U&D does not repeat the top and bottom notes at the turnaround. Each step is a note-on through the 60 voice assignment, with its note-off after 50 % of the step period (D). **Internal timing:** the first step plays at the first arpeggio note-on, then every 1/f. **Clock timing:** while MIDI clock is running, steps happen only on F8: the first F8 after the arpeggio notes appear (or after FA) plays a step, then every 6th F8; the step period used for the gate is 6 × the interval between the last two F8. When the clock stops, internal timing resumes and the next step plays at max(500 ms after the last F8, 1/f after the last clocked step). **Order changes:** adding or removing notes takes effect at the next step, which plays the nearest arpeggio note above (rising direction) or below (falling direction) the last played pitch; U&D keeps its current direction and turns at the ends. A running arpeggio counts as a held voice for the LFO delay (R-E8). The plugin uses only F8 in its MIDI input, not the host transport.
 - **Transpose:** 60 octave switch ±1200 cents; 106 key transpose −12…+12 semitones (F-7). Changes retune sounding voices at the next control boundary.
@@ -587,7 +595,7 @@ Sustain S = B13/127, linear.
 | CC15 | PWM source: 0–42 LFO, 43–85 MANUAL, 86–127 ENV (W5 = 2; read as MANUAL in 106 mode) |
 | CC16, 17, 28 | Pulse, saw, sub on (W3): ≥ 64 on |
 | CC18, 19 | Sub level, noise |
-| CC20 | HPF: 0–31 → 0, 32–63 → 1, 64–95 → 2, 96–127 → 3 |
+| CC20 | HPF: 0–31 → 0, 32–63 → 1, 64–95 → 2, 96–127 → 3 (the 60 bass boost has no CC value) |
 | CC21, 25 | VCF polarity, VCA mode: ≥ 64 = inverted / GATE |
 | CC22, 23, 24, 74, 71 | VCF env, LFO, KYBD, FREQ, RES |
 | CC26 | VCA level |
@@ -596,7 +604,7 @@ Sustain S = B13/127, linear.
 | CC30 | LFO trigger mode (60): ≥ 64 MANUAL; ignored in 106 mode |
 | CC86 | Key mode (106): 0–42 POLY 1, 43–85 POLY 2, 86–127 UNISON; ignored in 60 mode |
 | CC87 | Bender DCO sensitivity |
-| CC5, CC65 | Portamento time, portamento on (≥ 64) (106); ignored in 60 mode |
+| CC5, CC65 | Portamento time, portamento on (≥ 64), both modes |
 | CC64 | Hold pedal |
 | CC7 | Master volume |
 | CC120 | All sound off: voices stop at once; HOLD set, CC64 hold and arpeggio cleared |
@@ -761,6 +769,7 @@ Keys 4–8 have no function. These keys are not panel input (glossary).
 | Lever push while LFO delay is counting | Vibrato from the push appears immediately (R-E8). |
 | Chorus I+II patch loaded in 106 mode | Renders and displays as Chorus I; the stored field keeps 3. |
 | HPF position 0 patch moved between modes | 60 → 106: flat becomes bass boost; 106 → 60: boost becomes flat. Intended: the byte, not the sound, is preserved. Tooltip names the corner for the active mode. |
+| 60 bass-boost patch (W8 = 4) loaded in 106 mode | Plays the same boost and shows position 0; the stored field keeps 4. VJN6 0.1.1 and older read 4 as 0 (flat in 60 mode). |
 | PWM ENV patch in 106 mode | Renders as MANUAL (D; hardware has no ENV source). |
 | Patch with 16′ or 4′ loaded in 60 mode | Plays at 8′; the stored W0 is kept and applies again in 106 mode. |
 | Received `F0 41 30` / `31` / `32` with wrong length | Ignored. |
@@ -927,7 +936,7 @@ Every criterion is an automated test whose name contains its AC ID. Core criteri
 | AC-E3.5 | Sub only, SUB 127 | Measured | Square at f/2, duty 50 % ± 0.5 %, peak 1.0 ± 1 %; each edge coincides with a saw reset |
 | AC-E3.6 | Saw at notes 60 and 96 | Spectrum | All alias components < −70 dB relative to the fundamental |
 | AC-E3.7 | Saw, 60 mode vs 106 mode | Waveforms compared | Opposite polarity, otherwise identical shape |
-| AC-E4.1 | White noise injected at the HPF input, each position | Response | Within ± 0.5 dB of the analytic R-E4 response from 20 Hz to 20 kHz; 106 position 0 = +1.4 ± 0.3 dB at 5 kHz relative to position 1 |
+| AC-E4.1 | White noise injected at the HPF input, each position | Response | Within ± 0.5 dB of the analytic R-E4 response from 20 Hz to 20 kHz; 106 position 0 = +1.4 ± 0.3 dB at 5 kHz relative to position 1; W8 = 4 has the shelf response in both modes |
 | AC-E5.1 (calibration) | Self-osc patch, notes 60 and 84, host rates 44.1, 48, 96 kHz, 2× and 4× | Self-oscillation frequency | 248 Hz ± 10 cents and 992 Hz ± 10 cents; c\_cal in 1.00–1.25 |
 | AC-E5.2 | Self-osc patch, note 60 | Amplitude and purity at the VCF output | Peak 0.40 ± 15 % (106) / 0.33 ± 15 % (60); H3 ≤ −40 dB relative to the fundamental; level flat ± 1 dB as FREQ moves the oscillation from 110 Hz to 14 kHz |
 | AC-E5.3 | Test patch, RES 0, FREQ 64, white noise at the VCF input | Response at the VCF output | −24 dB/oct ± 1.5 dB between 4 fₓ and 16 fₓ; the −12 dB point relative to the 20 Hz gain at fₓ = c\_cal × 28.1 × 2^(10.5 × 64/127) (60) / c\_cal × 5.53 × 2^(8192/1143) (106) ± 2 % |
@@ -954,7 +963,7 @@ Every criterion is an automated test whose name contains its AC ID. Core criteri
 | AC-E10.1 | Variation 0; 6 voices unison, saw only, phases forced equal; volume 127 / 64 / 0 | Peak before the clip | 0.378 ± 1 % at 127; (64/127)² × that ± 0.01 dB at 64; silence at 0 |
 | AC-E11.1 | 60 mode / POLY 1 / POLY 2 | 7 notes, release patterns | The R-E11 voice is stolen in each mode (one test per rule); POLY 2 takes the oldest releasing voice even when free voices exist |
 | AC-E11.2 | UNISON | Three notes held, top released | All six voices on the newest, then on the most recent remaining held note with an envelope retrigger |
-| AC-E11.3 | Portamento time 64, on | 12-semitone glide; a new note mid-glide; the first note after prepare() | Duration 3 × (64/127)² = 0.762 s ± 3 %, linear in semitones; the second glide starts from the current pitch; the first note does not glide |
+| AC-E11.3 | Portamento time 64, on | 12-semitone glide; a new note mid-glide; the first note after prepare() | Duration 3 × (64/127)² = 0.762 s ± 3 %, linear in semitones; the second glide starts from the current pitch; the first note does not glide. 60 mode: the same time and linearity per voice; pitch ± 2 cents and KYBD cutoff follow the glide; off = no glide |
 | AC-E11.4 | Bend sens 127, lever ±1; MIDI bend 0, 8192, 16383 | Pitch | ± 700 cents (60) / ± 1200 cents (106) ± 2 cents; 106 lever rest = 0 cents exactly; 8192 = 0 cents; 16383 = +1 |
 | AC-E11.5 | Arpeggio UP / U&D / DOWN, range 1–3, rate 0 / 127 | Note order and period | Correct order; 1.5 and 50 steps/s ± 2 %; U&D does not repeat turnaround notes; note-off at 50 % ± 1 sample of the step; with MIDI clock: a step on the first F8 after the notes appear and every 6th F8 after, gate 50 % of 6 F8 intervals; after FA the next F8 steps; after the clock stops, the next step comes at max(500 ms after the last F8, 1/f after the last clocked step) ± 1 control step; adding D to C-E-G while at E (UP) plays G next |
 | AC-E11.6 | 60 mode | Notes held by CC64 alone, by HOLD alone, by both; note 23 and 109 | Released when CC64 < 64 / HOLD off / both off; 23 and 109 ignored including note-off |

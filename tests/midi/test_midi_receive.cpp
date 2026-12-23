@@ -153,8 +153,8 @@ TEST_CASE("AC-M1.2 performance CCs (CC30, CC86, CC87, CC5, CC65, CC7) per mode",
       r.cc(5, 77);
       r.cc(65, 64);
       settle(r);
-      CHECK(r.st().perf.v[P_PORTA_TIME] == (is106 ? 77 : 32));  // ignored in 60 mode
-      CHECK(r.st().perf.v[P_PORTA_ON] == (is106 ? 1 : 0));
+      CHECK(r.st().perf.v[P_PORTA_TIME] == 77);  // both modes
+      CHECK(r.st().perf.v[P_PORTA_ON] == 1);
       r.cc(65, 63);
       settle(r);
       CHECK(r.st().perf.v[P_PORTA_ON] == 0);

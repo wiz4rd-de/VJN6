@@ -50,9 +50,14 @@ struct Voice {
   Vcf vcf;
   double cutCur = 0.0, cutDelta = 0.0;  // 60: interpolated log2 cutoff without the envelope
   double lastLf = -1e300, lastG = 0.0, lastFc = 0.0;  // cutoff coefficient cache (same lf -> same g)
-  // portamento (106), in semitones relative to the note
+  // portamento, in semitones relative to the note; one step per control step (60) or tick (106)
   double porta = 0.0, portaStep = 0.0;
   int portaTicks = 0;
+  void stepPorta() {
+    if (portaTicks <= 0) return;
+    porta += portaStep;
+    if (--portaTicks == 0) porta = 0.0;
+  }
   // test forcing (§9.4)
   bool forceEnv = false;
   double forcedEnv = 0.0;

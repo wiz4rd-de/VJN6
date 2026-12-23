@@ -4,7 +4,7 @@
 // (C-5, see vcfDepths). The order of CONTROLS is the Tab order (R-U3): sections left to right, then the
 // memory row, then the right edge.
 
-import { Field, Led, Perf, type ButtonName } from '../protocol';
+import { Field, HPF_BASS_BOOST, Led, Perf, type ButtonName } from '../protocol';
 
 export const CANVAS_W = 1400;
 export const CANVAS_H = 560;
@@ -238,8 +238,21 @@ export const CONTROLS: readonly ControlDef[] = [
   },
   knob('bend-dco', 'both', 'BENDER DCO', Perf.BEND_DCO, 'DCO', 48, 196),
   knob('bend-vcf', 'both', 'BENDER VCF', Perf.BEND_VCF, 'VCF', 128, 196),
+  {
+    // the 106's portamento in 60 mode: beside its TIME knob, because the memory row is full here
+    kind: 'button',
+    id: 'portamento',
+    modes: '60',
+    aria: 'PORTAMENTO',
+    b: 'portamento',
+    led: Led.PORTA,
+    cap60: 'white',
+    label: 'PORTA ON',
+    x: 57,
+    y: 284,
+  },
   knob('lfo-trig-sens', '106', 'LFO TRIG', Perf.LFO_TRIG_SENS, 'LFO TRIG', 48, 272),
-  knob('porta-time', '106', 'PORTAMENTO TIME', Perf.PORTA_TIME, 'PORTAMENTO', 128, 272),
+  knob('porta-time', 'both', 'PORTAMENTO TIME', Perf.PORTA_TIME, 'PORTAMENTO', 128, 272),
   { kind: 'lever', id: 'lever', modes: 'both', aria: 'BENDER', label: 'BENDER', x: 26, y: 356, w: 148, h: 60 },
 
   // ---- LFO ----
@@ -345,9 +358,10 @@ export const CONTROLS: readonly ControlDef[] = [
       { value: 2, label: '2' },
       { value: 1, label: '1' },
       { value: 0, label: '0' },
+      { value: HPF_BASS_BOOST, label: 'BASS' }, // the 106 bass boost, below flat
     ],
     labels: 'side',
-    x: 670,
+    x: 660,
     y: 236,
   },
   { kind: 'hpfSlider', id: 'hpf', modes: '106', aria: 'HPF', x: 680, y: SLIDER_TOP },

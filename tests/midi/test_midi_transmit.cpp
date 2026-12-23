@@ -81,7 +81,7 @@ TEST_CASE("AC-M3.1 106 III: a slider move sends one F0 41 32, a 1 s drag <= 101 
   // received CC and host automation: nothing
   r.cc(74, 10, 4);
   r.inst->hostParam(B_VCF_FREQ, 20, 0);
-  r.inst->hostParam(display::kNumHostParams - 1, 70, 0);
+  r.inst->hostParam(display::kHostTune, 70, 0);
   r.skip(4800);
   CHECK(r.st().edit.v[B_VCF_FREQ] == 20);
   CHECK(r.midiOut().empty());

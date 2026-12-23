@@ -59,6 +59,7 @@ int Engine::sw(int field) const {
     if (field == W_SUB) return 1;
     if (field == W_CHORUS && v == 3) return 1;
     if (field == W_PWM_SRC && v == 2) return 1;
+    if (field == W_HPF && v == kHpfBassBoost) return 0;  // position 0 is the bass boost here
   }
   return v;
 }
@@ -183,7 +184,7 @@ void Engine::resetVoices() {
 double Engine::voiceCutoffBase60(const Voice& vc) const {
   const double var = settings_->v[S_VARIATION] / 100.0;
   const int octT = (perf(P_OCT_TRANSPOSE) - 1) * 12;
-  const double nk = vc.note + octT;
+  const double nk = vc.note + octT + vc.porta;
   const double lfo = lfoOut_ * delayGain_;
   double oct = k::kCutoffSpan60Oct * byte(B_VCF_FREQ) + k::kLfoDepth60Oct * byte(B_VCF_LFO) * lfo +
                k::kBendVcf60Oct * (perf(P_BEND_VCF) / 127.0) * lever_ +
@@ -234,11 +235,11 @@ void Engine::controlStep() {
   // HPF coefficients
   const int hpf = sw(W_HPF);
   for (Voice& vc : v_) {
-    if (mode_ == Mode::J60) {
+    if (mode_ == Mode::J60 && hpf != kHpfBassBoost) {
       const double f = hpf == 1 ? k::kHpf60Pos1Hz : hpf == 2 ? k::kHpf60Pos2Hz : k::kHpf60Pos3Hz;
       vc.hp1.setCutoff(f, fo_);
     } else {
-      if (hpf == 0) {
+      if (hpf == 0 || hpf == kHpfBassBoost) {
         vc.hp1.setCutoff(k::kShelfPole1Hz, fo_);
         vc.hp2.setCutoff(k::kShelfPole2Hz, fo_);
       } else {
@@ -304,7 +305,8 @@ void Engine::computeControl60() {
   const double rangeC = range == 0 ? k::kRangeCents16 : range == 2 ? k::kRangeCents4 : 0.0;
   const double octC = (perf(P_OCT_TRANSPOSE) - 1) * 1200.0;
   for (Voice& vc : v_) {
-    const double cents = 100.0 * (vc.note - 69) + rangeC + octC;
+    vc.stepPorta();
+    const double cents = 100.0 * (vc.note - 69) + rangeC + octC + 100.0 * vc.porta;
     vc.baseInc60 = 440.0 * dm::exp2(cents / 1200.0) / fo_;
     const double target = voiceCutoffBase60(vc);
     vc.cutDelta = (target - vc.cutCur) / N;
@@ -369,10 +371,7 @@ void Engine::tick106() {
       vc.env = vc.env * vc.mR106 + dn_;
     }
     // portamento
-    if (vc.portaTicks > 0) {
-      vc.porta += vc.portaStep;
-      if (--vc.portaTicks == 0) vc.porta = 0.0;
-    }
+    vc.stepPorta();
     // pitch -> divisor
     const double cents = 100.0 * (vc.note - 69) + 100.0 * kt + tuneC + bendC + lfoC + 100.0 * vc.porta;
     const double f8 = 440.0 * dm::exp2(cents / 1200.0);
@@ -473,10 +472,11 @@ void Engine::startNote(Voice& vc, uint32_t key, int note, int vel, bool glide) {
   vc.active = true;
   vc.onOrder = ++orderCounter_;
   vc.velGain = settings_->v[S_VELOCITY] ? std::sqrt(vel / 127.0) : 1.0;
-  if (glide && vc.hasPitch && mode_ == Mode::J106 && perf(P_PORTA_ON)) {
+  if (glide && vc.hasPitch && perf(P_PORTA_ON)) {
     const double t = perf(P_PORTA_TIME) / 127.0;
     const double T = k::kPortaMaxS * t * t;
-    const int ticks = static_cast<int>(std::floor(T / (k::kTick106Ms * 1e-3) + 0.5));
+    const double tickS = mode_ == Mode::J106 ? k::kTick106Ms * 1e-3 : k::kControlStep60 / fs_;
+    const int ticks = static_cast<int>(std::floor(T / tickS + 0.5));
     vc.porta = oldPitch - note;
     if (ticks <= 0 || vc.porta == 0.0) {
       vc.porta = 0.0;
@@ -494,7 +494,7 @@ void Engine::startNote(Voice& vc, uint32_t key, int note, int vel, bool glide) {
   if (mode_ == Mode::J60) {
     const int range = sw(W_RANGE);
     const double rangeC = range == 0 ? k::kRangeCents16 : range == 2 ? k::kRangeCents4 : 0.0;
-    const double cents = 100.0 * (note - 69) + rangeC + (perf(P_OCT_TRANSPOSE) - 1) * 1200.0;
+    const double cents = 100.0 * (note - 69) + rangeC + (perf(P_OCT_TRANSPOSE) - 1) * 1200.0 + 100.0 * vc.porta;
     vc.baseInc60 = 440.0 * dm::exp2(cents / 1200.0) / fo_;
     vc.cutCur = voiceCutoffBase60(vc);
     vc.cutDelta = 0.0;
@@ -1032,7 +1032,7 @@ void Engine::makeSegCtx(SegCtx& s) const {
   s.gateMode = sw(W_VCA_MODE) == 1;
   const int hpf = sw(W_HPF);
   s.hpFlat = s.is106 ? hpf == 1 : hpf == 0;
-  s.shelf = s.is106 && hpf == 0;
+  s.shelf = s.is106 ? hpf == 0 : hpf == kHpfBassBoost;
   s.shelfK = dm::dbToGain(k::kShelfHfGainDb);
   s.z1 = k::kShelfZero1Hz / k::kShelfPole1Hz;
   s.z2 = k::kShelfZero2Hz / k::kShelfPole2Hz;
