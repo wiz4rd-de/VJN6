@@ -1,8 +1,8 @@
 {
   "renders": [
-    {"id": "BRASS-60-off", "sha256": "91b52160ac047e2879315fbddbc91300bda570f517b6b52881d708eb2a32c0a3"},
-    {"id": "BRASS-60-I", "sha256": "43c6b353cadc33c248d8ac874506544966572010d8fb4b9635c629faf4584e48"},
-    {"id": "BRASS-60-II", "sha256": "fadf741853f82459f283aa857bb574d4b3cec5b0d7a2be79015d710ae8557856"},
+    {"id": "BRASS-60-off", "sha256": "2be83487d7835914544e564935356f13a1a097ebb2fd971e6f10978fb9a1a5e4"},
+    {"id": "BRASS-60-I", "sha256": "a4bd3e3698a2692772441ecba9dc425907d8883204bc85ddff24ade5db7bdb46"},
+    {"id": "BRASS-60-II", "sha256": "669b1a85c70d5f5d9f3f8e0fc7a0bae98969f8d9cb479e193cf9cb952f110cf6"},
     {"id": "STRINGS-60-off", "sha256": "edd2ad3c344cd1b9ec26dc985b7bae8bfe33273ed6e392fb2a5d6bfc65e1d4c1"},
     {"id": "STRINGS-60-I", "sha256": "bb263ec1f85fa1c4f3b3e9b6987b4e44f8cba44f8f0d4d00be60aa853ae487f7"},
     {"id": "STRINGS-60-II", "sha256": "dc01f4ed92ad837a9874513449bbd873b86025c1301b769a3fe3f3d32d4effda"},
@@ -15,14 +15,14 @@
     {"id": "PLUCK-60-off", "sha256": "83765e83e5e742051fd0a137521a2ec909fffadf3916479f1e0118f9860d8704"},
     {"id": "PLUCK-60-I", "sha256": "285ca0a7499e0d3b9acd20101fda368cecc7a3545972201f2d48d6ac75a4af86"},
     {"id": "PLUCK-60-II", "sha256": "6c5abf1ea32361a10984d4f2d6ca6567a426bc5763c5b43596d97f4fa6c828c6"},
-    {"id": "ORGAN-60-off", "sha256": "366fac364ad67b626cb136142d9285d98fa3905537871d3e5287a74d08284370"},
-    {"id": "ORGAN-60-I", "sha256": "cc38edf27e64f80768ad22bf49b259cf54f5683d6d229d8c324598734827d5e3"},
-    {"id": "ORGAN-60-II", "sha256": "b2d3554fc70891480ec0c24cb0c003be2a0c18a9ec1ee3ee50426d1c14868a22"},
+    {"id": "ORGAN-60-off", "sha256": "ac1501a0d32596c81692a01e656522b05b5456a56b9132ee5ca491e84fd4aac8"},
+    {"id": "ORGAN-60-I", "sha256": "d135f7f82a360aa8fedfe8841bd21d4c94b0e0317ed7b2e1b829c678ec838f07"},
+    {"id": "ORGAN-60-II", "sha256": "c822a4d6786ec29eb8144bd44a1596ebbd9cc6baedf56b661708efa11ec961f8"},
     {"id": "SWEEP-60-off", "sha256": "2b03e5fc0f6ff3941be195ad631b9c1572d262a257801e3907aea323acb0a869"},
     {"id": "SWEEP-60-I", "sha256": "38d9438de90f120da38a0c2208b531f0ad811a00a8b3543df1e9971862ab566d"},
     {"id": "SWEEP-60-II", "sha256": "531ff4cde85ede6133827fe45fc9a10ee684eb39cc77c1cfe12758d51f3af2cb"},
-    {"id": "SFX-60-off", "sha256": "33f11a002d7b9f80b9b11664c13134b26713910c30010d134742024661c03c5a"},
-    {"id": "SFX-60-I", "sha256": "1753de679b40fa8d185e2618a03f3b5a037a1d354c059bc4695b4e43a3be3474"},
-    {"id": "SFX-60-II", "sha256": "2d35b7e2c59ac0a48c7e796aeee06e9a48bd58569d394214f10bd6a8aa54c115"}
+    {"id": "SFX-60-off", "sha256": "c369625090de74b22108acebed487ddbb3e6a73857b88244efd1c1c566d769e1"},
+    {"id": "SFX-60-I", "sha256": "3aa19845673861638792fb50c0585f1bc7007b39e261e4383e6bbf3abbdb75da"},
+    {"id": "SFX-60-II", "sha256": "29db659aac744d410a9d72d6ec8e8c5f664e854a911d5688f5a7c31a8e3d8b7c"}
   ]
 }

@@ -4,6 +4,8 @@
 // for completeness; they are never retuned. Retuned values are recorded in DECISIONS.md.
 #pragma once
 
+#include <cmath>
+
 namespace vjn6::k {
 
 // ---------------------------------------------------------------- R-E1 rates and control
@@ -77,7 +79,9 @@ constexpr double kLfoRatio60 = 66.7;       // (SN) 0.3 .. 20 Hz
 constexpr double kLfoDelayMax60S = 2.0;    // (SN)
 constexpr double kLfoDelayRampS = 0.2;     // (D) delay fade-in ramp
 constexpr double kLfoDcoCents60 = 300.0;   // (SN)
-// LFO depth taper: linear in cents (D) -- implemented as depth * cents, no further constant.
+// (D) DCO LFO slider law: cents = 300 * x^1.5, x = 0..1 (DECISIONS.md "DCO LFO slider curve"). The Juno-60's own law
+// is a dead zone up to about slider 1, then a straight line; this follows it without the dead zone.
+inline double dcoLfoCents(double x) { return kLfoDcoCents60 * x * std::sqrt(x); }
 
 // ---------------------------------------------------------------- R-E9 chorus
 constexpr double kChorusCentreMs = 3.3;    // (M) I and II

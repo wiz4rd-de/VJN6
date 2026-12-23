@@ -525,3 +525,25 @@ Playwright 81 passed / 20 skipped, AC-SC1 10/10, the 24 106-mode golden hashes, 
   a slot, as in the former 60 mode.
 - **Button LED numbers and UI messages were renumbered** (`docs/BRIDGE.md`): UI and core ship together.
 - **Capture tools** keep the `106` schedule for measuring the hardware; VJN6 is compared with `--mode 60`.
+
+## DCO LFO slider curve (R-E8, SPEC v3.5, December 2026)
+
+- **Power 1.5, the owner's choice.** Up to v3.4 the depth was linear in cents, a (D) guess that gave too much vibrato
+  at low settings. Neither original is linear from zero; the ±300 cents at 10 are printed in both service manuals.
+- **Juno-60** (Service Notes, Panel Board A): the slider VR18 is linear (50 kB) and is scanned by the 8-bit A/D. Its
+  voltage (0 to 5 V) drives the BA662 (IC13) through VR2 + R58 and the grounded-base TR12, so nothing happens until about
+  0.6 V. That gives a dead zone up to about slider 1, then a straight line.
+- **Juno-6** (Service Notes p. 11): VR4 is an audio-taper pot (50 kA) into R5 (82 kΩ).
+- **Calculated peak deviation in cents**, from the schematics, not measured (Juno-6: 15 % taper at mid-travel assumed):
+
+  | Slider | Linear (old) | Juno-60 | Juno-6 | x^1.5 |
+  | --- | --- | --- | --- | --- |
+  | 1.5 | 45 | 15 | 7 | 17 |
+  | 2 | 60 | 31 | 10 | 27 |
+  | 5 | 150 | 131 | 42 | 106 |
+  | 10 | 300 | 300 | 300 | 300 |
+
+- **Why not the exact Juno-60 law:** x^1.5 is within about 5 cents of it at 1.5 to 2, where most factory patches that
+  use this slider sit, and has no dead zone. Mid-slider it is up to about 25 cents shallower.
+- **The LFO delay fade-in stays linear in cents:** the curve applies to the slider only.
+- **Goldens:** the renders that use DCO LFO and the DCO LFO rows of `display_table.json` were regenerated.

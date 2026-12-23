@@ -247,7 +247,7 @@ void Engine::computeControl60() {
   }
   const double tune = (perf(P_TUNE) - 64) * k::kTuneCentsPerStep;
   const double bend = k::kBendDco60Cents * (perf(P_BEND_DCO) / 127.0) * lever_;
-  const double lfoC = k::kLfoDcoCents60 * (delayGain_ * byte(B_DCO_LFO)) * lfoOut_;
+  const double lfoC = k::dcoLfoCents(byte(B_DCO_LFO)) * delayGain_ * lfoOut_;
   const double mult = dm::exp2((tune + bend + lfoC) / 1200.0);
   multCur_ = mult;
   multDeltaStep(N);

@@ -170,7 +170,7 @@ export function fieldEngineValue(field: number, b: number, ctx: readonly number[
     case Field.LFO_DELAY:
       return seconds(LFO_DELAY_MAX_60_S * x);
     case Field.DCO_LFO:
-      return cents(LFO_DCO_CENTS_60 * x, true);
+      return cents(LFO_DCO_CENTS_60 * x * Math.sqrt(x), true);
     case Field.DCO_PWM:
       if (effSw(Field.PWM_SRC) === 1) return percent(100.0 * (DUTY_CENTRE + DUTY_SPAN * x));
       return '+' + percent(100.0 * DUTY_SPAN * x);
