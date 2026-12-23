@@ -393,7 +393,7 @@ void Engine::tick106() {
     vc.W = static_cast<int>(clampd(w, 0.0, static_cast<double>(k::kWMax)));
     vc.lfcTarget = dm::log2(k::kCutoffBase106Hz) + vc.W / k::kW106PerOct + dm::log2(ccal()) +
                    vc.uCut * k::kVarCutoffCents * var / 1200.0;
-    vc.pwmTarget = pwmLfo ? byte(B_DCO_PWM) * lfoOut_ : byte(B_DCO_PWM);
+    vc.pwmTarget = pwmLfo ? byte(B_DCO_PWM) * k::pwmLfoCv(lfoOut_) : byte(B_DCO_PWM);
   }
 }
 
@@ -1105,7 +1105,7 @@ VJN6_ALWAYS_INLINE void Engine::stepVoiceA(Voice& vc, const VoiceCtx& c, const S
       vc.pwmRc += (vc.pwmTarget - vc.pwmRc) * rcA + dn;
       cv = vc.pwmRc;
     } else {
-      cv = pwmSrc == 0 ? pwmAmt * lfoPwm_[i] : pwmSrc == 2 ? pwmAmt * vc.env : pwmAmt;
+      cv = pwmSrc == 0 ? pwmAmt * k::pwmLfoCv(lfoPwm_[i]) : pwmSrc == 2 ? pwmAmt * vc.env : pwmAmt;
     }
     const double duty = dutyBase + k::kDutySpan * cv;
     // ---- DCO
