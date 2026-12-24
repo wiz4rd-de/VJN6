@@ -1,5 +1,6 @@
 // AC-E6.1, AC-E6.2, AC-E7.1 ... AC-E7.4, AC-E8.1 ... AC-E8.5
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cstdio>
 
 #include "engine/engine_util.h"
@@ -206,11 +207,14 @@ TEST_CASE("AC-E8.1 60 LFO rates", "[engine][E8]") {
 
 
 TEST_CASE("AC-E8.3 LFO pitch depth", "[engine][E8]") {
+  // the slider law is 300 cents * x^1.5
+  struct Case { int byte; double cents, tol; };
+  const Case c = GENERATE(Case{19, 17.36, 1.0}, Case{64, 107.32, 1.0}, Case{127, 300.0, 3.0});
   const double fs = 44100.0;
   Rig r(fs, 2);
   r.testPatch();
   Patch& p = r.st().edit;
-  p.v[B_DCO_LFO] = 127;
+  p.v[B_DCO_LFO] = static_cast<uint8_t>(c.byte);
   p.v[B_LFO_RATE] = 64;
   p.v[B_LFO_DELAY] = 0;
   r.toBoundary();
@@ -236,10 +240,9 @@ TEST_CASE("AC-E8.3 LFO pitch depth", "[engine][E8]") {
   const double fo = fs * os;
   const double base = 440.0;
   const double up = cents(fmax * fo, base), down = cents(fmin * fo, base);
-  const double depth = 300.0;
-  INFO(" deviation +" << up << " / " << down << " cents");
-  CHECK(std::fabs(up - depth) <= 3.0);
-  CHECK(std::fabs(down + depth) <= 3.0);
+  INFO("byte " << c.byte << " deviation +" << up << " / " << down << " cents");
+  CHECK(std::fabs(up - c.cents) <= c.tol);
+  CHECK(std::fabs(down + c.cents) <= c.tol);
 }
 
 TEST_CASE("AC-E8.4 LFO delay in AUTO", "[engine][E8]") {

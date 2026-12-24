@@ -250,12 +250,13 @@ def _lfo106(mode):
 
 
 def _lfo_depth(mode):
-    full = 400.0 if mode == "106" else 300.0
+    # VJN6's slider law is x^1.5; the 106 is linear.
+    full, power = (400.0, 1.0) if mode == "106" else (300.0, 1.5)
     steps = []
     for b in steps10(10):
         steps.append(Step("lfo-depth%03d" % b, "DCO LFO %d (%s) at RATE 64" % (b, slider_text(b)),
                           dict(BASE, lfo_rate=64, dco_lfo=b), 4.0, hold(84, 3.5),
-                          [("lfo_depth", {"window": (0.5, 3.4)})], {"depth_cents": round(full * b / 127.0, 1)}))
+                          [("lfo_depth", {"window": (0.5, 3.4)})], {"depth_cents": round(full * (b / 127.0) ** power, 1)}))
     return steps
 
 
@@ -409,7 +410,7 @@ ROWS = [
         "A/D/R in 10 steps, VCA GATE off; onset-to-level timing", ("106", "60"), _envelope),
     Row("lfo106", "106 LFO rate table and delay shape", "table, 0.2 s ramp", "LFO rate in 10 steps; delay 127",
         ("106",), _lfo106),
-    Row("lfodepth", "LFO depth taper", "linear in cents", "DCO LFO in 10 steps at rate 64", ("106", "60"), _lfo_depth),
+    Row("lfodepth", "LFO depth taper", "60: 300 cents x^1.5; 106: linear in cents", "DCO LFO in 10 steps at rate 64", ("106", "60"), _lfo_depth),
     Row("subnoise", "Sub level and noise band limit", "1.0, white", "Sub only / noise only at 127", ("106", "60"),
         _sub_noise),
     Row("output", "Output level reference", "-24 dBFS single voice",

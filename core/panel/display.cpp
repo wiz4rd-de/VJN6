@@ -135,7 +135,7 @@ std::string fieldEngineValue(int field, int b, const Patch& ctx) {
   switch (field) {
     case B_LFO_RATE: return hz(k::kLfoMin60Hz * dm::pow(k::kLfoRatio60, x));
     case B_LFO_DELAY: return seconds(k::kLfoDelayMax60S * x);
-    case B_DCO_LFO: return cents(k::kLfoDcoCents60 * x, true);
+    case B_DCO_LFO: return cents(k::dcoLfoCents(x), true);
     case B_DCO_PWM:
       if (effSw(W_PWM_SRC) == 1) return percent(100.0 * (k::kDutyCentre + k::kDutySpan * x));
       return "+" + percent(100.0 * k::kDutySpan * x);

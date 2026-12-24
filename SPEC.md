@@ -1,6 +1,10 @@
 # VJN6 — Product Spec
 
-Dec 23, 2026 · Marco Funk · v3.4
+Dec 23, 2026 · Marco Funk · v3.5
+
+**Changelog v3.5 — DCO LFO slider curve**:
+
+- **F-1** The DCO LFO depth follows the slider to the power 1.5 instead of linearly: finer vibrato at low settings, still ±300 cents at 10. Patches keep their bytes, so those that use DCO LFO play with less vibrato (R-E8, AC-E8.3).
 
 **Changelog v3.4 — one synth** (the 106 mode is removed; the synth is the former 60 mode, whose sound does not change):
 
@@ -507,7 +511,7 @@ Sustain S = B13/127, linear.
 **R-E8 LFO.** One global triangle −1…+1, shared by all voices, free-running from prepare().
 
 - `f = 0.3 · 66.7^(B0/127)` Hz (SN: 0.3–20 Hz). Delay D = 2 s × B1/127 (SN). In AUTO the LFO output used for DCO and VCF is multiplied by a **delay gain** that is 0 for D after the first note-on following a state where no voice was held and no arpeggio was running, then ramps linearly to 1 over 0.2 s (D). In MANUAL the delay gain is 0 unless LFO TRIG is held (button, CC1 ≥ 64 or key 3), and ramps 0→1 linearly over D when it is pressed (immediately 1 when D = 0); releasing LFO TRIG sets it to 0.
-- **Depth to DCO:** `depth = gain_delay · B2/127`. Pitch deviation = ±300 cents × depth × lfo (SN; linear in cents, D).
+- **Depth to DCO:** `depth = gain_delay · (B2/127)^1.5`. Pitch deviation = ±300 cents × depth × lfo (±300: SN; exponent 1.5: D).
 - **Depth to VCF:** 6 oct × gain_delay × B8/127 (R-E5).
 - **Depth to PWM:** R-E3 (not delayed).
 
@@ -905,7 +909,7 @@ Every criterion is an automated test whose name contains its AC ID. Core criteri
 | AC-E7.2 | Attack | Shape | Matches 1.5(1 − e^(−t/τ)) to within 1 % until 1.0 |
 | AC-E7.4 | Release at 0.5 then retrigger | Level | Attack starts from 0.5 |
 | AC-E8.1 | LFO rate 0, 64, 127 | Frequency over ≥ 10 periods | 0.3 Hz, 2.49 Hz, 20 Hz ± 2 % |
-| AC-E8.3 | DCO LFO 127, LFO rate 64, note 69 | Maximum pitch deviation over ≥ 50 periods | ± 300 cents ± 3 cents |
+| AC-E8.3 | DCO LFO 19, 64 and 127, LFO rate 64, note 69 | Maximum pitch deviation over ≥ 50 periods | ± 300 × (B2/127)^1.5 cents ± 3 cents at 127, ± 1 cent at 19 and 64 |
 | AC-E8.4 | Delay 127, AUTO | Note-on after silence | Delay gain 0 for 2.0 s ± 20 ms, then 1 within 0.2 s ± 20 ms; a second note while the first is held does not restart it; a running arpeggio keeps it running |
 | AC-E8.5 | MANUAL, delay 64 | LFO TRIG pressed / released | Gain ramps 0 → 1 over 1.008 s ± 20 ms and drops to 0 on release |
 | AC-E9.1 | Chorus I, II, I+II (60), impulse train at the BBD input | Delay of the BBD line alone (BBD input to BBD output tap, excluding filter group delay) | I, II: centre 3.3 ms ± 0.1, swing ± 1.9 ms ± 0.1, rate 0.513 / 0.863 Hz ± 1 %, R anti-phase; I+II: centre 3.4 ms ± 0.1, swing ± 0.2 ms ± 0.05, 9.5 Hz ± 2 %, R in-phase |
@@ -1159,7 +1163,7 @@ Each row is a (D) or single-source constant, or something CI cannot check. The m
 | Q compensation | 0.23 | Same sweeps: DC gain vs k |
 | 60 cutoff slider law | 28.1 Hz, 10.5 oct | Self-osc patch, KYBD 0, FREQ in 10 steps |
 | Envelope slider law | square law, τ = T/5 | A/D/R in 10 steps, VCA GATE off; onset-to-level timing |
-| LFO depth taper | linear in cents | DCO LFO in 10 steps at rate 64 |
+| LFO depth taper | 300 cents × x^1.5 | DCO LFO in 10 steps at rate 64 |
 | Sub level and noise band limit | 1.0, white | Sub only / noise only at 127 |
 | Output level reference | −24 dBFS single voice | Line level of a saw at VCA 10 vs a full chord with chorus |
 | Chorus wet/dry level | G = 1.12 (Juno-6 measurement; the 106 resistor ratio 2.13 is not used) | Sine through chorus I on a 60 and a 106, dry vs wet level |
